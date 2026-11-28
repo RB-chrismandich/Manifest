@@ -130,3 +130,22 @@ def test_write_is_idempotent(tmp_path):
     first = doc.read_text()
     gen.write_doc(str(doc), CATALOG)  # re-run, no base change
     assert doc.read_text() == first
+
+
+def test_check_and_inject_cover_default_codex_guide(tmp_path, monkeypatch):
+    monkeypatch.setattr(gen, "_REPO_ROOT", tmp_path)
+    monkeypatch.setattr(gen.cc, "build_catalog", lambda **_: CATALOG)
+    monkeypatch.delenv("GUIDANCE_GUIDE_PATHS", raising=False)
+    monkeypatch.setenv("COMMANDS_DOC_PATH", str(tmp_path / "COMMANDS.md"))
+    guide = tmp_path / "configs/codex/AGENTS.md"
+    guide.parent.mkdir(parents=True)
+    prose = "# Codex guide fixture\n"
+    guide.write_text(prose, encoding="utf-8")
+
+    assert gen.main([]) == 0
+    assert gen.main(["--check"]) == 1
+    assert gen.main(["--inject-guides"]) == 0
+    updated = guide.read_text(encoding="utf-8")
+    assert updated.startswith(prose)
+    assert "`/branch-clean`" in updated
+    assert gen.main(["--check"]) == 0

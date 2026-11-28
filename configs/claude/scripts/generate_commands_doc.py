@@ -5,11 +5,9 @@ RETAINED DELIBERATELY — feature 522 / T029. The APM migration replaces the thr
 per-harness generators (cursor rules, agents, mcp) with a targeted build, and it
 does NOT replace this one. Two reasons, and the first is the load-bearing one:
 
-  1. This produces REPOSITORY DOCUMENTATION, not per-harness deploy config. It
-     renders docs/COMMANDS.md and injects a command index into
-     configs/antigravity/GEMINI.md and AGENTS.md — files that live in the repo and are
-     read by humans and by agents reading the repo, not files deployed into an
-     assistant home. Nothing about who deploys ~/.claude changes that.
+  1. This owns the generated command documentation, not the deployment of
+     the guide files. It renders docs/COMMANDS.md and injects an index into
+     the Antigravity, Codex, and repository agent guides.
   2. apm's own target matrix generates no catalog or documentation index. There
      is no target to migrate this to, so "replace it with the build tool" has no
      referent.
@@ -28,6 +26,7 @@ fresh render, and is wired into CI.
 CLI:
     generate_commands_doc.py            render → overwrite the generated block
     generate_commands_doc.py --check    diff vs committed (0 in-sync, 1 drift, 2 error)
+    generate_commands_doc.py --inject-guides  update the compact guide indexes
     generate_commands_doc.py --compact  print the compact guide index to stdout
 
 Env overrides (tests): COMMANDS_DOC_PATH plus the COMMAND_CATALOG_* family.
@@ -59,7 +58,11 @@ END_MARKER = "<!-- END GENERATED COMMANDS -->"
 INDEX_BEGIN = "<!-- BEGIN COMMAND INDEX (generate_commands_doc.py --inject-guides) -->"
 INDEX_END = "<!-- END COMMAND INDEX -->"
 # Always-loaded markdown guides that receive the compact index (repo-root rel).
-GUIDE_TARGETS = ("configs/antigravity/GEMINI.md", "AGENTS.md")
+GUIDE_TARGETS = (
+    "configs/antigravity/GEMINI.md",
+    "configs/codex/AGENTS.md",
+    "AGENTS.md",
+)
 
 
 def err(msg: str) -> None:
@@ -219,7 +222,7 @@ def _index_block(catalog: dict) -> str:
     # The index packs each category's `/name` links onto one line, which exceeds
     # the 120-col MD013 limit by design (it is a dense always-loaded index, not
     # prose). Scope a markdownlint disable to the generated block so the linted
-    # always-loaded guides (AGENTS.md) stay green without relaxing the repo rule.
+    # guides stay within the lint rule outside the generated block.
     return "\n".join(
         [
             INDEX_BEGIN,

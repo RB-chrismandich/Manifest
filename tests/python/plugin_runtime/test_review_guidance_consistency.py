@@ -79,6 +79,7 @@ def test_validation_configs_do_not_duplicate_code_audit_activation(
         "AGENTS.md",
         "configs/claude/CLAUDE.md",
         "configs/antigravity/GEMINI.md",
+        "configs/codex/AGENTS.md",
         "configs/cursor/rules/orchestration.mdc",
         "docs/commands/builtin.md",
         "docs/configuration/commands.md",

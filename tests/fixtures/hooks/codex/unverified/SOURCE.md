@@ -1,9 +1,7 @@
-# Codex CLI hook fixtures — source: "unverified" (no documented substrate)
+# Codex shared-check hook fixture — source: unverified
 
-`configs/codex/AGENTS.md` states: "Codex and Antigravity have no event-hook
-substrate." No Codex hook contract exists anywhere in this repository — there
-is nothing to vendor a real protocol shape from. This directory holds one
-generic payload shape only to exercise the adapter's bounded/structural
-stdin handling; it is not a claim that Codex sends this shape.
+The shared-check adapter maps no Codex events to checks; it is separate from
+native plugin hooks. The generic payload exercises the adapter's bounded
+stdin handling. It does not claim to match any native Codex event.
 
-Every event this adapter receives reports `{"coverage": "unsupported"}`.
+Every well-formed event this adapter receives reports `{"coverage": "unsupported"}`.

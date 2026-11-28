@@ -22,7 +22,7 @@ Manifest/
 │   │   └── skillclaw.sh             # SkillClaw ingest/evolve install/enable/disable routines
 │   └── modules/README.md            # How to add custom bootstrap modules/hooks
 ├── CLAUDE.md                        # Claude Code project context
-├── AGENTS.md                        # AI agent instructions (all platforms)
+├── AGENTS.md                        # Repository guide for AI agents
 ├── configs/                         # Deployment source configs (deployed to ~/ via bootstrap)
 │   ├── claude/                      # → ~/.claude/ (primary configuration)
 │   │   ├── CLAUDE.md                # Orchestration guide
@@ -58,8 +58,8 @@ Manifest/
 │   │   ├── GEMINI.md                # Orchestration guide for the Antigravity CLI (agy)
 │   │   └── (symlinks to ../claude/) # config, skills, .plans
 │   └── codex/                       # → ~/.codex/ (Codex CLI)
-│       ├── AGENTS.md                # Codex guide (symlink to ../../AGENTS.md)
-│       └── (symlinks to ../claude/) # scripts, config, prompts, skills, .plans
+│       ├── AGENTS.md                # Global guide copied to ~/.codex/
+│       └── (symlinks to ../claude/) # scripts, config, prompts, .plans
 ├── .claude/                         # Repo-specific config only (does NOT override sessions)
 │   ├── CLAUDE.md                    # Developer guide for working in this repo
 │   └── settings.local.json          # Repo-relevant permissions only
