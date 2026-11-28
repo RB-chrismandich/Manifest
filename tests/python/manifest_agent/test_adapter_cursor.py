@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -27,6 +28,7 @@ from manifest_agent.models import (
     OwnedEntry,
     ResultState,
 )
+from manifest_agent.ownership import owned_capability_entry
 from manifest_agent.process import CommandRunner
 
 
@@ -159,7 +161,10 @@ def test_cursor_indexes_immutable_marketplace_ref(
         ]
     )
     adapter = CursorAdapter(
-        runner=runner, which=lambda name: name, env={"HOME": str(tmp_path)}
+        runner=runner,
+        which=lambda name: name,
+        env={"HOME": str(tmp_path)},
+        repository_url=desired.repository_url,
     )
 
     result = adapter.install(desired)
@@ -184,6 +189,14 @@ def test_cursor_indexes_immutable_marketplace_ref(
     assert result.state is ResultState.DEGRADED
     assert runner.log[2] == ["cursor-agent", "plugin", "--help"]
     assert result.installed_plugin_ids == ()
+    assert len(result.owned_entries) == 1
+    entry = result.owned_entries[0]
+    assert (entry.kind, entry.identifier, entry.ownership_marker) == (
+        "marketplace",
+        desired.repository_url,
+        "manifest",
+    )
+    assert entry.previous_checksum
     assert result.capabilities["marketplace:manifest"] == "verified"
     assert result.capabilities["plugins.inventory"] == "unsupported"
     assert result.capabilities["plugins.activation"] == "unsupported"
@@ -290,17 +303,52 @@ def test_cursor_rejects_noncanonical_inventory_before_mutation(
     assert runner.log == []
 
 
-def test_cursor_uninstall_removes_only_receipt_owned_marketplace_url(
+@pytest.mark.parametrize(
+    ("git_url", "git_ref", "message"),
+    [
+        ("https://other.invalid/repo", None, "source mismatch"),
+        (None, "b" * 40, "ref mismatch"),
+    ],
+)
+def test_cursor_legacy_repair_requires_exact_marketplace_readback(
     desired: DesiredState,
+    tmp_path: Path,
+    git_url: str | None,
+    git_ref: str | None,
+    message: str,
+) -> None:
+    legacy = HarnessReceipt("cursor", "1", "1", (), (), {}, True)
+    runner = QueueRunner(
+        [
+            command(),
+            command(stdout=marketplace_json(desired, git_url=git_url, git_ref=git_ref)),
+        ]
+    )
+    adapter = CursorAdapter(
+        runner=runner,
+        env={"HOME": str(tmp_path)},
+        repository_url=desired.repository_url,
+    )
+
+    result = adapter.repair(replace(desired, prior_harness_receipts=(legacy,)))
+
+    assert result.state is ResultState.BLOCKED
+    assert message in " ".join(result.errors)
+    assert result.owned_entries == ()
+
+
+def test_cursor_uninstall_removes_only_receipt_owned_marketplace_url(
+    desired: DesiredState, tmp_path: Path
 ) -> None:
     runner = QueueRunner([command()])
+    env = {"HOME": str(tmp_path)}
     receipt = HarnessReceipt(
         harness="cursor",
         adapter_version="1",
         native_version="2026.07.23",
-        plugin_ids=DOMAIN_BUNDLES,
+        plugin_ids=(),
         owned_entries=(
-            OwnedEntry("marketplace", desired.repository_url, "manifest"),
+            owned_capability_entry("marketplace", desired.repository_url, env=env),
             OwnedEntry("cache", "unrelated", "other"),
         ),
         capabilities={},
@@ -310,6 +358,7 @@ def test_cursor_uninstall_removes_only_receipt_owned_marketplace_url(
     result = CursorAdapter(
         runner=runner,
         which=lambda name: name,
+        env=env,
         repository_url=desired.repository_url,
     ).uninstall(receipt)
 
@@ -331,7 +380,7 @@ def test_cursor_uninstall_without_owned_marketplace_is_non_mutating() -> None:
         harness="cursor",
         adapter_version="1",
         native_version="2026.07.23",
-        plugin_ids=DOMAIN_BUNDLES,
+        plugin_ids=(),
         owned_entries=(),
         capabilities={},
         verified=True,
@@ -341,6 +390,7 @@ def test_cursor_uninstall_without_owned_marketplace_is_non_mutating() -> None:
 
     assert result.state is ResultState.BLOCKED
     assert "owned marketplace" in " ".join(result.errors)
+    assert "manifest reconcile --harness all --apply" in " ".join(result.errors)
     assert runner.log == []
 
 
@@ -350,40 +400,51 @@ def test_cursor_uninstall_without_owned_marketplace_is_non_mutating() -> None:
         ("https://other.invalid/repo", "manifest"),
         ("ssh://git@other.invalid/repo", "manifest"),
         ("https://example.invalid/Manifest.git", "receipt"),
+        ("https://example.invalid/Manifest.git", "manifest"),
         ("https://example.invalid/Manifest.git?ref=main", "manifest"),
         ("https://example.invalid/Manifest.git#forged", "manifest"),
     ],
 )
 def test_cursor_uninstall_rejects_forged_marketplace_receipt_without_invocation(
     desired: DesiredState,
+    tmp_path: Path,
     identifier: str,
     marker: str,
 ) -> None:
     runner = QueueRunner([])
+    env = {"HOME": str(tmp_path)}
+    owned_capability_entry("marketplace", desired.repository_url, env=env)
     receipt = HarnessReceipt(
         harness="cursor",
         adapter_version="1",
         native_version="2026.07.23",
-        plugin_ids=DOMAIN_BUNDLES,
-        owned_entries=(OwnedEntry("marketplace", identifier, marker),),
+        plugin_ids=(),
+        owned_entries=(OwnedEntry("marketplace", identifier, marker, None, "0" * 64),),
         capabilities={},
         verified=True,
     )
 
     result = CursorAdapter(
-        runner=runner, repository_url=desired.repository_url
+        runner=runner, env=env, repository_url=desired.repository_url
     ).uninstall(receipt)
 
     assert result.state is ResultState.BLOCKED
     assert runner.log == []
 
 
-def test_cursor_native_errors_are_redacted(desired: DesiredState) -> None:
+def test_cursor_native_errors_are_redacted(
+    desired: DesiredState, tmp_path: Path
+) -> None:
     runner = QueueRunner(
         [command(returncode=1, stderr="Authorization: Bearer native-secret")]
     )
 
-    result = CursorAdapter(runner=runner, which=lambda name: name).install(desired)
+    result = CursorAdapter(
+        runner=runner,
+        which=lambda name: name,
+        env={"HOME": str(tmp_path)},
+        repository_url=desired.repository_url,
+    ).install(desired)
 
     assert result.state is ResultState.BLOCKED
     assert "native-secret" not in " ".join(result.errors)
