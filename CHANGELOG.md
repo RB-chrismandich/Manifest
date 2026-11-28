@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Deploy a dedicated Codex global `AGENTS.md` with a generated skill index
+  and workflow reminders. The repository's `AGENTS.md` is no longer a
+  deployment source or fallback.
+
 - Exclude source `.venv`, Python cache directories, and bytecode from Claude
   config deployment while preserving an existing destination runtime during
   backup-and-replace; dot-prefixed config such as `.plans` remains deployed.

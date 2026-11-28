@@ -1665,15 +1665,12 @@ deploy_codex_configs() {
     # Create ~/.codex if needed but never wipe it (contains auth/history/session data)
     mkdir -p "$CODEX_TARGET_DIR"
 
-    # Prefer repo-specific Codex guide if available; fallback to AGENTS.md at repo root
-    if [[ -f "$SCRIPT_DIR/configs/codex/AGENTS.md" ]]; then
-        cp "$SCRIPT_DIR/configs/codex/AGENTS.md" "$CODEX_TARGET_DIR/AGENTS.md"
+    local guide="$SCRIPT_DIR/configs/codex/AGENTS.md"
+    if [[ -f "$guide" && ! -L "$guide" && -s "$guide" ]]; then
+        cp "$guide" "$CODEX_TARGET_DIR/AGENTS.md"
         print_success "Deployed Codex AGENTS.md from configs/codex/"
-    elif [[ -f "$SCRIPT_DIR/AGENTS.md" ]]; then
-        cp "$SCRIPT_DIR/AGENTS.md" "$CODEX_TARGET_DIR/AGENTS.md"
-        print_success "Deployed Codex AGENTS.md from repository root"
     else
-        print_warning "No AGENTS.md source found for Codex config"
+        print_warning "Missing or invalid Codex global guide: $guide (leaving existing guidance unchanged)"
     fi
 
     # Codex skills need their own source decision: flat catalog before plugin

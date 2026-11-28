@@ -1,3 +1,4 @@
+<!-- doc-type: reference -->
 # AGENTS.md
 
 > Repository context and guidance for AI coding agents (Cursor, Claude Code, Codex, Antigravity, etc.)
@@ -10,6 +11,7 @@
 
 This file provides guidance to AI coding agents when working with code in this repository.
 It follows the [AGENTS.md standard](https://agents.md/) for unified coding agent instructions.
+For global Codex instructions, see [the deployed guide](configs/codex/AGENTS.md).
 
 ## Risk-based review routing
 
@@ -39,11 +41,9 @@ Default MCP/tool routing — use the matching tool when the task domain matches
 **and that server is actually registered**. The list below is a domain map, not a
 promise of availability, so check your own tool list before routing to one.
 
-**Context7 is the only server registered by default**, on every platform that
-registers any (Claude via `mcp_user_servers.json`, Cursor via
-`configs/cursor/mcp.json`; Codex and
-Antigravity symlink the config and register nothing). One registry field —
-`shipped:` in `mcp_servers.yml` — decides this for all of them.
+**Context7 is the only Manifest default.** The `shipped:` field in
+`mcp_servers.yml` marks it as the default; sharing the catalog with a
+harness does not prove that the server is registered there.
 
 Everything else below is catalog-only: offered by `./bootstrap.sh --install-mcp`,
 absent until you ask for it, because each remote server costs an `npx mcp-remote`
@@ -90,7 +90,7 @@ configs/                             # Deployment source configs (deployed to ~/
 │   ├── prompts -> ../claude/prompts # Symlink to shared prompts
 │   └── .plans -> ../claude/.plans   # Symlink to shared plans
 ├── codex/                           # → ~/.codex/ (Codex CLI configuration)
-│   ├── AGENTS.md -> ../../AGENTS.md # Codex guide (repo-level instructions)
+│   ├── AGENTS.md                    # Global Codex guide (copied)
 │   ├── scripts -> ../claude/scripts # Symlink to shared scripts
 │   ├── config -> ../claude/config   # Symlink to shared configs
 │   ├── prompts -> ../claude/prompts # Symlink to shared prompts
@@ -178,9 +178,9 @@ cp -r configs/claude/* ~/.claude/
 cp -r configs/claude/.[!.]* ~/.claude/ 2>/dev/null || true
 chmod +x ~/.claude/scripts/*.sh
 
-# Other platforms (Cursor/Codex/Antigravity): copy the platform guide +
-# settings, then symlink scripts/config/prompts/.plans/skills from ~/.claude/.
-# See CLAUDE.md "Manual Deployment" for the full per-platform commands.
+# Other platforms: copy the platform guide and link its shared directories.
+# Codex copies configs/codex/AGENTS.md to ~/.codex/AGENTS.md.
+# See "Repository Structure" above for platform links.
 ```
 
 Required CLI tools (install those you want to use):
@@ -196,7 +196,7 @@ Required CLI tools (install those you want to use):
 | `configs/claude/CLAUDE.md` | Main orchestration guide for Claude Code |
 | `configs/cursor/rules/orchestration.mdc` | Main orchestration guide for Cursor (always-on rule) |
 | `configs/antigravity/GEMINI.md` | Main orchestration guide for Antigravity (deployed to `~/.gemini/GEMINI.md`) |
-| `configs/codex/AGENTS.md` | Main orchestration guide for Codex CLI |
+| `configs/codex/AGENTS.md` | Global Codex CLI guide (deployed to `~/.codex/AGENTS.md`) |
 | `configs/claude/scripts/manifest_cli/` | Manifest CLI (`manifest smoke`, `manifest skill-run`, `manifest doctor`) |
 | `configs/claude/config/command_config.yml` | Thresholds, tool policies, model selection, error recovery |
 | `configs/claude/config/validation_criteria.yml` | Tier 1 (critical) and Tier 2 (quality) validation rules |
@@ -258,11 +258,12 @@ The full rule set (one `.mdc` per skill, plus `orchestration` and
 
 ### Platform-Specific Notes
 
-Skills are shared across all platforms via symlinks from `configs/claude/skills/`:
+Skill delivery is harness-specific:
 
 - **Claude Code**: Skills loaded from `~/.claude/skills/`
 - **Cursor**: Rules auto-generated from skills into `~/.cursor/rules/` (`.mdc` files)
-- **Codex CLI**: Skills loaded from `~/.codex/skills/` (symlink to `~/.claude/skills/`)
+- **Codex CLI**: Native plugins, with a bootstrap link from `~/.codex/skills/`
+  to `~/.manifest/skills/` as the fallback until plugin coverage is verified
 - **Antigravity**: Skills loaded from `~/.antigravity/skills/` (symlink to `~/.claude/skills/`)
 - **Devin**: Skills are NOT copied or symlinked. The `devin` CLI reads
   `~/.claude/skills/` (and `~/.claude/CLAUDE.md`) directly, gated by
@@ -374,15 +375,6 @@ Lifecycle: `CREATE -> ACTIVE -> COMPLETED (.archive/) or ABANDONED (.abandoned/)
 - [docs/configuration/README.md](docs/configuration/README.md) - Complete configuration reference
 - [docs/diagrams/README.md](docs/diagrams/README.md) - Visual system documentation
 - [configs/claude/.plans/README.md](configs/claude/.plans/README.md) - Plan management quick reference
-
-## Workflow Reminders (Codex / Antigravity standing-line fallback)
-
-Codex and Antigravity have no event-hook substrate, so the per-moment hints that
-Claude Code / Cursor deliver automatically are surfaced here as a single
-standing line instead (spec 362, FR-011 documented gap): **before a commit run
-`/project-verify`** (or `/git-commit` for the full pipeline); **after opening a PR run
-`/pr-monitor`**; **when context is high run `/session-checkpoint`**. Run
-`/help` for anything else.
 
 ## Command Index
 

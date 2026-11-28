@@ -191,6 +191,13 @@ or `.abandoned/` if superseded. Review existing plans before creating new ones;
 plans untouched 7+ days should be updated, completed, or abandoned. Use
 `/plan-manage` for orchestrated create/review/execute/archive/abandon.
 
+## Workflow Reminders
+
+Use these standing reminders rather than assuming an automatic hook:
+**before committing**, run `/project-verify` (or `/git-commit` if the
+commit-and-push workflow is requested); **after opening a PR**, use
+`/pr-monitor`; **when context is high**, use `/session-checkpoint`.
+
 ## Command Index
 
 <!-- BEGIN COMMAND INDEX (generate_commands_doc.py --inject-guides) -->

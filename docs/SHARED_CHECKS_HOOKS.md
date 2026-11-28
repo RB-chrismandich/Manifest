@@ -59,15 +59,13 @@ stop/handoff events; everything else is `{"coverage": "unsupported"}` —
 | `cursor` | `beforeShellExecution` | — | every other event name (Cursor's documented hook surface in this repo is `beforeShellExecution` only) |
 | `codex` | — | — | **every** event — see below |
 
-## Codex: no substrate, by construction
+## Codex: no events mapped to shared checks
 
-`configs/codex/AGENTS.md` states plainly: "Codex and Antigravity have no
-event-hook substrate." No Codex hook contract exists anywhere in this
-repository. `codex.py`'s `EVENT_PROFILE` is the empty dict; every event
-reports `{"coverage": "unsupported"}`. Bounded/structural stdin handling
-still applies uniformly (oversized/malformed input still yields a protocol
-response, never a traceback), so a client that later grows a real substrate
-does not inherit a worse contract than an unsupported one gets today.
+The [Codex guide](../configs/codex/AGENTS.md#workflow-reminders) gives standing
+workflow reminders. The shared-check adapter maps no Codex events to checks;
+it is separate from native Codex plugin hooks. Every well-formed event reports
+`{"coverage": "unsupported"}` without running checks or writing a receipt.
+Oversized or malformed input still receives a bounded protocol response.
 
 ## Unsupported-event contract
 
