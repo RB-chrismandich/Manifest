@@ -494,6 +494,12 @@ def _harness_receipt(
                     key_path=ownership_key_path(getattr(adapter, "_env", None)),
                 )
             owned_entries_list.append(entry)
+            if previous is not None and entry.kind in {"mcp", "executable"}:
+                identity = f"{entry.kind}:{entry.identifier}"
+                if previous.capabilities.get(identity) == OWNED_STATUS:
+                    # Readback can verify a previously created resource, but
+                    # cannot supersede the receipt's authenticated provenance.
+                    capabilities[identity] = OWNED_STATUS
         owned_entries_list.extend(replacements.values())
         owned_entries = tuple(dict.fromkeys(owned_entries_list))
     native_version = (

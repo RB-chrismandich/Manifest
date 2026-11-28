@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- Make harness removal complete and durable. Cursor now records ownership of
+  the canonical `manifest` marketplace and the `manifest-<name>` MCP entries it
+  creates, and `manifest uninstall --harness cursor` validates a
+  marketplace-only inventory (Cursor exposes no plugin inventory), removes both,
+  and drops the receipt entry. Existing installs whose verified Cursor receipt
+  has empty inventories become uninstallable after an explicit
+  `manifest reconcile --harness all --apply`, which adopts only selected
+  `manifest-<name>` entries exactly matching the catalog, after confirming the
+  canonical user-scope marketplace at the desired commit; custom and
+  unprefixed entries stay untouched. Bootstrap now honours disabled harnesses in
+  `services.yml`: native install skips them, their skills links and state
+  directories are no longer recreated (Manifest-owned links to the skills root
+  are removed), and receipt-wide update plus Codex bootstrap-sync are deferred
+  (recorded as `DEFERRED`, non-fatal) while a disabled harness is still
+  receipt-owned, with uninstall/re-enable instructions.
+
 - Deploy a dedicated Codex global `AGENTS.md` with a generated skill index
   and workflow reminders. The repository's `AGENTS.md` is no longer a
   deployment source or fallback.

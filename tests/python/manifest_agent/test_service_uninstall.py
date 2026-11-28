@@ -2,14 +2,25 @@
 
 from __future__ import annotations
 
+import json
 from contextlib import contextmanager
 
 import pytest
 
 import manifest_agent.service as service_module
 import manifest_agent.service_state as service_state_module
-from manifest_agent.models import OwnedEntry, ResultState
-from manifest_agent.state import StateError, read_receipt
+from manifest_agent.adapters.cursor import CursorAdapter
+from manifest_agent.models import HarnessResult, OwnedEntry, ResultState
+from manifest_agent.service import ManifestService
+from manifest_agent.service_state import build_receipt
+from manifest_agent.state import StateError, read_receipt, write_receipt_atomic
+from tests.python.manifest_agent.test_adapter_cursor import (
+    QueueRunner,
+    command,
+    marketplace_json,
+    plugin_help,
+)
+from tests.python.manifest_agent.test_mcp_configuration import _cursor_desired
 from tests.python.manifest_agent.test_service_install import (
     FakeAdapter,
     harness_result,
@@ -20,6 +31,118 @@ from tests.python.manifest_agent.test_service_install import (
 @pytest.fixture
 def service_factory(tmp_path):
     return make_service_factory(tmp_path)
+
+
+@pytest.fixture
+def cursor_service(tmp_path, monkeypatch):
+    desired = _cursor_desired(tmp_path)
+    runner = QueueRunner([])
+    adapter = CursorAdapter(
+        runner=runner,
+        which=lambda name: name,
+        env={"HOME": str(tmp_path), "XDG_STATE_HOME": str(tmp_path / "state")},
+        repository_url=desired.repository_url,
+    )
+    service = ManifestService(
+        adapters={"cursor": adapter},
+        harnesses=("all",),
+        receipt_path=tmp_path / "state/manifest/installation.json",
+    )
+    monkeypatch.setattr(service, "_desired_state", lambda *_args: (desired, None))
+    return service, desired, runner
+
+
+def test_cursor_install_persists_owned_capabilities_across_reconcile(
+    cursor_service, tmp_path
+):
+    service, desired, runner = cursor_service
+    version = command(stdout="cursor-fixture")
+    inspect = (command(stdout=marketplace_json(desired)), command(stdout=plugin_help()))
+    runner.results.extend((version, command(), *inspect, *inspect))
+
+    assert service.install().state is ResultState.DEGRADED
+    receipt = read_receipt(service.receipt_path)
+    assert receipt is not None
+    owned = receipt.harnesses["cursor"]
+    assert owned.verified
+    assert owned.plugin_ids == ()
+    assert owned.capabilities["mcp:context7"] == "installed-by-manifest"
+    assert {(entry.kind, entry.identifier) for entry in owned.owned_entries} == {
+        ("marketplace", desired.repository_url),
+        ("mcp", "context7"),
+    }
+
+    runner.results.extend((version, *inspect, command(), *inspect, *inspect))
+    assert service.reconcile(apply=True).state is ResultState.DEGRADED
+    assert read_receipt(service.receipt_path).harnesses["cursor"] == owned
+
+    runner.results.extend((version, command()))
+    assert service.uninstall().state is ResultState.READY
+    assert read_receipt(service.receipt_path) is None
+    path = tmp_path / ".cursor/mcp.json"
+    assert json.loads(path.read_text(encoding="utf-8")) == {"mcpServers": {}}
+
+
+@pytest.mark.parametrize("matches_catalog", [True, False])
+def test_cursor_legacy_reconcile_refreshes_receipt_and_uninstall(
+    cursor_service, tmp_path, matches_catalog
+):
+    service, desired, runner = cursor_service
+    version = command(stdout="cursor-fixture")
+    inspect = (command(stdout=marketplace_json(desired)), command(stdout=plugin_help()))
+    original = {"mcpServers": {"context7": {"url": "https://mcp.context7.com/mcp"}}}
+    legacy_entry = (
+        original["mcpServers"]["context7"]
+        if matches_catalog
+        else {"url": "https://user.example/mcp"}
+    )
+    path = tmp_path / ".cursor/mcp.json"
+    path.parent.mkdir()
+    path.write_text(
+        json.dumps(
+            {
+                "mcpServers": {
+                    **original["mcpServers"],
+                    "manifest-context7": legacy_entry,
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    legacy = HarnessResult(
+        "cursor", ResultState.DEGRADED, (), {"marketplace:manifest": "verified"}
+    )
+    receipt = build_receipt(
+        desired, {"cursor": legacy}, {}, service.adapters, ("cursor",)
+    )
+    write_receipt_atomic(service.receipt_path, receipt)
+
+    runner.results.append(version)
+    assert service.uninstall().state is ResultState.BLOCKED
+    assert len(runner.log) == 1  # Only detection, never native mutation.
+    assert read_receipt(service.receipt_path) == receipt
+
+    runner.results.extend((version, *inspect))
+    assert service.reconcile().state is ResultState.DEGRADED
+    assert read_receipt(service.receipt_path) == receipt
+
+    runner.results.extend((version, *inspect, command(), *inspect, *inspect))
+    assert service.reconcile(apply=True).state is ResultState.DEGRADED
+    repaired = read_receipt(service.receipt_path)
+    assert repaired is not None
+    owned = repaired.harnesses["cursor"]
+    assert owned.verified and owned.plugin_ids == ()
+    expected_kinds = {"marketplace", "mcp"} if matches_catalog else {"marketplace"}
+    assert {entry.kind for entry in owned.owned_entries} == expected_kinds
+
+    runner.results.extend((version, command()))
+    assert service.uninstall().state is ResultState.READY
+    assert read_receipt(service.receipt_path) is None
+    assert runner.log[-1][:-1] == ["cursor-agent", "plugin", "marketplace", "remove"]
+    assert runner.log[-1][-1] == desired.repository_url
+    if not matches_catalog:
+        original["mcpServers"]["manifest-context7"] = legacy_entry
+    assert json.loads(path.read_text(encoding="utf-8")) == original
 
 
 def test_uninstall_uses_receipt_not_directory_globs(service_factory):

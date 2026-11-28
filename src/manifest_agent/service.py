@@ -866,7 +866,8 @@ def _reconcile_desired(service, receipt, desired, *, apply):
             and name in receipt.harnesses
             and _is_repairable_result(current, inspected, drift_errors)
         ):
-            installed = _adapter_call(name, adapter.install, desired)
+            repair = getattr(adapter, "repair", adapter.install)
+            installed = _adapter_call(name, repair, desired)
             mutated_owned.add(name)
             verified = _adapter_call(
                 name,

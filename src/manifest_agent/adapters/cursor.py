@@ -6,6 +6,7 @@ import json
 import re
 import shutil
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
@@ -17,10 +18,9 @@ from manifest_agent.adapters.base import (
     native_command_result,
     normalize_native_mcp_inventory,
 )
-from manifest_agent.adapters.capability_receipt import (
-    expected_uninstall_plugin_ids,
-)
-from manifest_agent.contracts import DOMAIN_BUNDLES, PORTABLE_BUNDLES
+from manifest_agent.capabilities import CapabilityConflict
+from manifest_agent.capability_cursor import adopt_legacy_cursor_mcp
+from manifest_agent.contracts import DOMAIN_BUNDLES
 from manifest_agent.models import (
     AdapterPluginState,
     CapabilityTier,
@@ -31,12 +31,17 @@ from manifest_agent.models import (
     MarketplaceSourceKind,
     ResultState,
 )
+from manifest_agent.ownership import (
+    OwnershipError,
+    cursor_marketplace_ownership_errors,
+    owned_capability_entry,
+)
 from manifest_agent.process import CommandRunner, redact_text
 from manifest_agent.release import REPOSITORY_URL
 
 _ADAPTER_VERSION = "1"
 _COMMIT = re.compile(r"^[0-9a-fA-F]{40}(?:[0-9a-fA-F]{24})?$")
-_OWNERSHIP_MARKER = "manifest"
+_MARKETPLACE_CAPABILITY = "marketplace:manifest"
 
 
 class CursorAdapter(CapabilityAdapterMixin):
@@ -112,15 +117,25 @@ class CursorAdapter(CapabilityAdapterMixin):
             self.name,
             ResultState.READY,
             (),
-            {"marketplace:manifest": "verified"},
+            {_MARKETPLACE_CAPABILITY: "verified"},
         )
         return combine_results(marketplace, self._inspect_plugin_support())
 
-    def install(self, desired: DesiredState) -> HarnessResult:
+    def install(
+        self, desired: DesiredState, *, legacy_repair: bool = False
+    ) -> HarnessResult:
         """Index the exact recorded Git commit and report activation truthfully."""
         invalid = _validate_desired(desired)
         if invalid is not None:
             return invalid
+        if desired.repository_url != self._repository_url:
+            return _blocked("Cursor marketplace must use the canonical Manifest URL")
+        try:
+            entry = owned_capability_entry(
+                "marketplace", self._repository_url, env=self._env
+            )
+        except (OwnershipError, OSError) as error:
+            return _blocked(str(error))
         command, error = self._execute(
             (
                 self.executable,
@@ -137,8 +152,21 @@ class CursorAdapter(CapabilityAdapterMixin):
         assert command is not None
         if command.returncode != 0:
             return native_command_result(self.name, command, CapabilityTier.REQUIRED)
+        inspected = self.inspect(desired)
+        if inspected.capabilities.get(_MARKETPLACE_CAPABILITY) != "verified":
+            return inspected
+        marketplace = replace(inspected, owned_entries=(entry,))
         capabilities = self.install_capabilities(desired)
-        return combine_results(capabilities, self.inspect(desired))
+        if legacy_repair and any(map(_legacy_receipt, desired.prior_harness_receipts)):
+            try:
+                capabilities = adopt_legacy_cursor_mcp(capabilities, env=self._env)
+            except (CapabilityConflict, OwnershipError, OSError, ValueError) as error:
+                return combine_results(marketplace, capabilities, _blocked(str(error)))
+        return combine_results(marketplace, capabilities)
+
+    def repair(self, desired: DesiredState) -> HarnessResult:
+        """Repair an existing installation during explicit reconcile apply."""
+        return self.install(desired, legacy_repair=True)
 
     def _native_reconcile_inventory(
         self,
@@ -194,44 +222,28 @@ class CursorAdapter(CapabilityAdapterMixin):
         )
 
     def uninstall(self, receipt: HarnessReceipt) -> HarnessResult:
-        """Remove only the singular marketplace URL owned by the receipt."""
-        identity_errors = tuple(
-            f"receipt contains non-canonical plugin ID: {plugin_id}"
-            for plugin_id in receipt.plugin_ids
-            if plugin_id not in PORTABLE_BUNDLES
-        )
-        invalid = self.validate_uninstall_receipt(
-            receipt,
-            receipt.plugin_ids,
-            expected_uninstall_plugin_ids(receipt.plugin_ids),
-            identity_errors=identity_errors,
-        )
+        """Remove an authenticated marketplace and other receipt-owned capabilities."""
+        # Cursor reports a marketplace, not a plugin inventory.
+        invalid = self.validate_uninstall_receipt(receipt, receipt.plugin_ids, ())
         if invalid is not None:
             return invalid
         if not _is_url(self._repository_url):
             return _blocked("configured Manifest repository URL is invalid")
-        marketplace_urls = tuple(
-            entry.identifier
-            for entry in receipt.owned_entries
-            if entry.kind == "marketplace"
-            and entry.ownership_marker == _OWNERSHIP_MARKER
-            and _is_url(entry.identifier)
-            and _normalized_url(entry.identifier)
-            == _normalized_url(self._repository_url)
+        ownership_errors = cursor_marketplace_ownership_errors(
+            receipt, self._repository_url, env=self._env
         )
-        if len(marketplace_urls) != 1:
-            return _blocked(
-                "receipt must contain exactly one owned marketplace URL with the "
-                "Manifest marker and canonical repository identity"
-            )
+        if ownership_errors:
+            return _blocked("; ".join(ownership_errors))
         capabilities = self.remove_capabilities(receipt)
+        if capabilities.state is not ResultState.READY:
+            return capabilities
         command, error = self._execute(
             (
                 self.executable,
                 "plugin",
                 "marketplace",
                 "remove",
-                marketplace_urls[0],
+                self._repository_url,
             )
         )
         if error is not None:
@@ -278,6 +290,15 @@ class CursorAdapter(CapabilityAdapterMixin):
                 f"native command execution failed ({type(error).__name__}): {error}"
             )
             return None, _blocked(diagnostic)
+
+
+def _legacy_receipt(receipt: HarnessReceipt) -> bool:
+    return (
+        receipt.harness == "cursor"
+        and receipt.adapter_version == _ADAPTER_VERSION
+        and receipt.verified
+        and not (receipt.errors or receipt.plugin_ids or receipt.owned_entries)
+    )
 
 
 def _validate_desired(desired: DesiredState) -> HarnessResult | None:

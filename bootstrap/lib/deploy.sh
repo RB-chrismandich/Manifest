@@ -434,10 +434,8 @@ deploy_configs() {
     deploy_home_skills "$SCRIPT_DIR/.apm/skills" "${MANIFEST_SKILLS_DIR:-$TARGET_DIR/skills}" harness-skills
     register_manifest_marketplace "$SCRIPT_DIR"
 
-    # T2.5 (spec 674): repoint every sibling home at the harness root, from HERE
-    # and unconditionally. Doing it inside the per-assistant deploy functions
-    # leaves --disable-<assistant> pointing at a tree Manifest no longer writes,
-    # and Devin (ENABLE_DEVIN defaults FALSE) never repointed at all.
+    # Keep enabled siblings on the shared catalog; detach disabled siblings
+    # from that catalog without touching their own skills.
     repoint_sibling_skill_links
 
     gate_pilotfish_agents "$TARGET_DIR" "$source_dir/agents"
@@ -476,9 +474,8 @@ deploy_configs() {
     # Deploy Devin CLI configuration (opt-in; inheritance pin only)
     deploy_devin_config
 
-    # Every harness home now exists, so bundles can be installed into all of
-    # them. Must come AFTER the per-harness deploys: several adapters write into
-    # trees those functions create.
+    # Install native bundles only after the enabled per-harness deploys:
+    # several adapters write into trees those functions create.
     sync_all_native_harnesses
 
     # Project-scoped Copilot sync (non-blocking)
@@ -948,7 +945,7 @@ PYEOF
     while IFS= read -r entry; do
         [[ "$entry" == *=* ]] || continue
         case "${entry#*=}" in
-            BLOCKED | DEGRADED | DRIFTED) printf '%s\n' "$entry" ;;
+            BLOCKED | DEGRADED | DRIFTED | DEFERRED) printf '%s\n' "$entry" ;;
         esac
     done <<< "$combined"
 }
@@ -966,6 +963,48 @@ _set_codex_bootstrap_state() {
         *) state="BLOCKED" ;;
     esac
     _set_manifest_harness_state "codex_bootstrap" "$state"
+}
+
+_bootstrap_disabled_harnesses() {
+    local harness
+    for harness in claude codex cursor antigravity devin; do
+        if ! bootstrap_harness_enabled "$harness"; then
+            printf '%s\n' "$harness"
+        fi
+    done
+}
+
+# Both update and Codex bootstrap-sync can reinstall receipt-owned harnesses
+# during a release transition. Disabling a service does not revoke ownership.
+_manifest_receipt_sync_allowed() {
+    local disabled="$1" receipt_path deferred harness source_arg
+    [[ -n "$disabled" ]] || return 0
+    receipt_path="$(manifest_installation_receipt)"
+    [[ -f "$receipt_path" ]] && command_exists python3 || return 0
+    deferred="$(
+        python3 - "$receipt_path" "$disabled" << 'PYEOF' 2> /dev/null
+import json, sys
+
+with open(sys.argv[1], encoding="utf-8") as handle:
+    receipt = json.load(handle)
+owned = receipt.get("harnesses")
+if isinstance(owned, dict):
+    for name in sys.argv[2].splitlines():
+        if name in owned:
+            print(name)
+PYEOF
+    )" || return 0
+    [[ -n "$deferred" ]] || return 0
+
+    printf -v source_arg '%q' "$SCRIPT_DIR"
+    while IFS= read -r harness; do
+        if [[ $'\n'"${MANIFEST_HARNESS_STATES:-}"$'\n' == *$'\n'"$harness=DEFERRED"$'\n'* ]]; then
+            continue
+        fi
+        _set_manifest_harness_state "$harness" "DEFERRED"
+        print_warning "Native synchronization deferred: $harness is disabled but still receipt-owned. Uninstall: uv run --project $source_arg manifest uninstall --harness $harness --source $source_arg --non-interactive; or re-enable: ./bootstrap.sh --reconfigure --enable-$harness"
+    done <<< "$deferred"
+    return 1
 }
 
 _advance_manifest_receipt() {
@@ -996,6 +1035,7 @@ sync_native_plugins() {
         print_info "Codex CLI not found — skipping native plugin reconciliation"
         return 0
     }
+    _manifest_receipt_sync_allowed "$(_bootstrap_disabled_harnesses)" || return 0
     local uv_bin=""
     uv_bin="$(manifest_uv_bin)" || {
         _set_manifest_harness_state "codex" "BLOCKED"
@@ -1028,16 +1068,13 @@ sync_native_plugins() {
     print_success "Codex native plugins reconciled"
 }
 
-# sync_all_native_harnesses — install the Manifest bundles into every harness
-# whose CLI is present, each through its OWN native plugin mechanism
-# (claude plugin install, codex, cursor-agent
-# marketplace add, agy plugin link, devin plugins install).
+# sync_all_native_harnesses — install Manifest bundles using each enabled
+# harness's own native plugin mechanism.
 #
-# Deliberately passes NO --harness. `_detect_requested` (service.py) records an
-# absent CLI as a NOTE when nothing was requested explicitly, but as an ERROR
-# when `--harness all` is named -- so the flagless form is the only one that
-# degrades cleanly on a machine holding, say, Claude but not Devin. Do not
-# "clarify" this by adding `--harness all`; it inverts the failure semantics.
+# When all harnesses are enabled, deliberately pass NO --harness: service.py's
+# _detect_requested reports an absent CLI as a note only with implicit
+# selection. When filtering out disabled harnesses, name only enabled CLIs
+# found on PATH and report enabled-but-absent CLIs here instead.
 #
 # This closes a measured gap rather than a cosmetic one. Before it, bootstrap
 # reconciled Codex natively and registered the Claude marketplace, and every
@@ -1056,12 +1093,36 @@ sync_all_native_harnesses() {
         print_warning "uv not available — skipping native plugin install"
         return 0
     }
-    _advance_manifest_receipt "$uv_bin"
+    local disabled enabled_target="every detected harness"
+    disabled="$(_bootstrap_disabled_harnesses)"
+    if _manifest_receipt_sync_allowed "$disabled"; then
+        _advance_manifest_receipt "$uv_bin"
+    fi
 
-    print_step "Installing Manifest bundles into every detected harness..."
+    local -a harness_args=()
+    if [[ -n "$disabled" ]]; then
+        local entry harness executable
+        for entry in claude codex cursor:cursor-agent antigravity:agy devin omp; do
+            harness="${entry%%:*}"
+            executable="${entry##*:}"
+            bootstrap_harness_enabled "$harness" || continue
+            if command_exists "$executable"; then
+                harness_args+=(--harness "$harness")
+            else
+                print_info "$harness: $executable CLI not present (skipping native plugin install)"
+            fi
+        done
+        if [[ ${#harness_args[@]} -eq 0 ]]; then
+            print_info "No enabled harness CLI detected — skipping native plugin install"
+            return 0
+        fi
+        enabled_target="each enabled harness with a detected CLI"
+    fi
+
+    print_step "Installing Manifest bundles into $enabled_target..."
     local output="" install_rc=0 state=""
     output="$("$uv_bin" run --project "$SCRIPT_DIR" manifest install \
-        --source "$SCRIPT_DIR" --non-interactive --json)" || install_rc=$?
+        --source "$SCRIPT_DIR" "${harness_args[@]+"${harness_args[@]}"}" --non-interactive --json)" || install_rc=$?
     _record_manifest_report_states "native_harnesses" "$install_rc" "$output"
     if [[ $install_rc -ne 0 ]]; then
         print_warning "Native plugin install failed (continuing)"
@@ -1075,7 +1136,7 @@ sync_all_native_harnesses() {
         return 0
     }
     if [[ "$state" == READY ]]; then
-        print_success "Manifest bundles installed natively in every detected harness"
+        print_success "Manifest bundles installed natively in $enabled_target"
     else
         # DEGRADED/BLOCKED is a normal partial outcome (one harness unauthenticated,
         # one bundle already present at another scope). Name it and move on.
@@ -1083,48 +1144,33 @@ sync_all_native_harnesses() {
     fi
 }
 
-# Deploy Cursor IDE configuration (mirrors .claude with symlinks)
-# repoint_sibling_skill_links — point flat-catalog sibling homes at the harness
-# root, while letting Codex choose between that catalog and plugins.
-#
-# UNCONDITIONAL by design. Every existing repoint sits inside a per-assistant
-# deploy function behind an early-return toggle: deploy_cursor_configs guards on
-# ENABLE_CURSOR, and deploy_devin_config guards on ENABLE_DEVIN which DEFAULTS
-# FALSE. So `./bootstrap.sh --disable-cursor` would leave ~/.cursor/skills
-# pointing at a tree Manifest no longer writes, and Devin would get zero skills
-# on a default machine -- both silently, because a stale symlink is not an error.
-#
-# Disabling an assistant means Manifest stops deploying ITS configs. It has never
-# meant "leave that assistant's skills pointing somewhere wrong", and the two
-# only became separable once the shared root moved.
+# Repoint enabled siblings at the shared skills root and remove only bootstrap's
+# own direct skills links for disabled siblings, even if the root is missing.
+# Devin inherits skills from Claude and must not get a second copy.
 repoint_sibling_skill_links() {
-    local root="${MANIFEST_SKILLS_DIR:-$TARGET_DIR/skills}"
+    local root="${MANIFEST_SKILLS_DIR:-$TARGET_DIR/skills}" root_available=true
     if [[ ! -d "$root" ]]; then
         print_warning "Harness skills root missing: $root (siblings not repointed)"
-        return 0
+        root_available=false
     fi
 
-    # DEVIN IS DELIBERATELY ABSENT FROM THIS LIST UNTIL PHASE 4 (T2.6).
-    #
-    # Devin discovers ~/.claude/skills natively via its config.json
-    # `read_config_from.claude`. Phase 2 FREEZES that tree but does not empty it
-    # -- emptying is Phase 4. So creating ~/.config/devin/skills now would give
-    # Devin two views of the same catalog and register every skill twice under
-    # two namespaces (/devin:env-check AND /claude:env-check, measured against
-    # devin 3000.2.17), halving the listing's signal density.
-    #
-    # The plan's argument for adding it here is that the double-registration
-    # "inverts once ~/.claude/skills is empty" -- which is true, and true only
-    # AFTER Phase 4. Until then Devin keeps inheriting natively and needs
-    # nothing. Adding it in Phase 4, together with the emptying, is the step
-    # that is actually safe.
-    local home_dir
-    for home_dir in "$CURSOR_TARGET_DIR" "$ANTIGRAVITY_TARGET_DIR"; do
+    local entry home_dir link
+    for entry in "cursor:$CURSOR_TARGET_DIR" "antigravity:$ANTIGRAVITY_TARGET_DIR"; do
+        home_dir="${entry#*:}"
         [[ -n "$home_dir" ]] || continue
-        mkdir -p "$home_dir"
-        create_symlink "$home_dir/skills" "$root" "$(basename "$home_dir") skills"
+        link="$home_dir/skills"
+        if bootstrap_harness_enabled "${entry%%:*}"; then
+            [[ "$root_available" == true ]] || continue
+            mkdir -p "$home_dir"
+            create_symlink "$link" "$root" "$(basename "$home_dir") skills"
+        elif [[ -L "$link" && "$(readlink "$link")" == "$root" ]]; then
+            rm -f -- "$link"
+            print_success "Removed Manifest skills symlink $link (harness disabled)"
+        fi
     done
-    configure_codex_skill_source
+    if [[ "$root_available" == true ]] && bootstrap_harness_enabled codex; then
+        configure_codex_skill_source
+    fi
 }
 
 deploy_cursor_configs() {
@@ -1466,7 +1512,7 @@ EOF
 }
 
 _record_deploy_stamp_verification() {
-    local tgt_dir="$1" merge_status="$2" degraded_count="$3"
+    local tgt_dir="$1" merge_status="$2" degraded_count="$3" deferred_harnesses="$4"
     local stamp="$tgt_dir/config/deploy_stamp"
     MANIFEST_DEGRADED_COMPONENTS="$degraded_count"
     if [[ -f "$stamp" ]]; then
@@ -1482,6 +1528,7 @@ _record_deploy_stamp_verification() {
                     printf 'degraded_components=%s\n' "$degraded_count" >> "$tmp_stamp"
                     wrote_degraded=true
                     ;;
+                deferred_harnesses=*) ;;
                 *)
                     printf '%s\n' "$line" >> "$tmp_stamp"
                     ;;
@@ -1489,10 +1536,13 @@ _record_deploy_stamp_verification() {
         done < "$stamp"
         [[ "$wrote_merge" == true ]] || printf 'runtime_merge_status=%s\n' "$merge_status" >> "$tmp_stamp"
         [[ "$wrote_degraded" == true ]] || printf 'degraded_components=%s\n' "$degraded_count" >> "$tmp_stamp"
+        if [[ -n "$deferred_harnesses" ]]; then
+            printf 'deferred_harnesses=%s\n' "$deferred_harnesses" >> "$tmp_stamp"
+        fi
         mv -f "$tmp_stamp" "$stamp"
         return 0
     fi
-    if [[ "$degraded_count" -gt 0 ]]; then
+    if [[ "$degraded_count" -gt 0 || -n "$deferred_harnesses" ]]; then
         if [[ -n "${SCRIPT_DIR:-}" ]]; then
             local stamp_repo="$SCRIPT_DIR"
             write_deploy_stamp "$stamp_repo" "$tgt_dir" > /dev/null 2>&1 || true
@@ -1504,6 +1554,9 @@ runtime_merge_status=$merge_status
 degraded_components=$degraded_count
 deployed_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 EOF
+        fi
+        if [[ -n "$deferred_harnesses" ]]; then
+            printf 'deferred_harnesses=%s\n' "$deferred_harnesses" >> "$stamp"
         fi
     fi
 }
@@ -2222,12 +2275,15 @@ verify_installation() {
         "$MANIFEST_STATE_DIR"
         "$MANIFEST_OUTPUT_DIR"
         "$MANIFEST_TMP_DIR"
-        "$MANIFEST_STATE_DIR/claude"
-        "$MANIFEST_STATE_DIR/cursor"
-        "$MANIFEST_STATE_DIR/codex"
-        "$MANIFEST_STATE_DIR/codex/sessions"
-        "$MANIFEST_STATE_DIR/antigravity"
     )
+    local harness
+    for harness in claude cursor codex antigravity; do
+        bootstrap_harness_enabled "$harness" || continue
+        required_state_dirs+=("$MANIFEST_STATE_DIR/$harness")
+        if [[ "$harness" == codex ]]; then
+            required_state_dirs+=("$MANIFEST_STATE_DIR/codex/sessions")
+        fi
+    done
 
     local dir
     for dir in "${required_state_dirs[@]}"; do
@@ -2357,19 +2413,30 @@ verify_installation() {
         degraded_components=$((degraded_components + 1))
     fi
 
-    local degraded_entry
+    local degraded_entry deferred_harnesses="" deferred
     while IFS= read -r degraded_entry; do
         [[ -n "$degraded_entry" ]] || continue
+        if [[ "${degraded_entry#*=}" == DEFERRED ]]; then
+            deferred="${degraded_entry%%=*}"
+            deferred_harnesses="${deferred_harnesses:+$deferred_harnesses,}$deferred"
+            continue
+        fi
         print_error "Harness ${degraded_entry%%=*} state is ${degraded_entry#*=}"
         degraded_components=$((degraded_components + 1))
     done < <(_collect_degraded_harness_states)
 
-    _record_deploy_stamp_verification "$TARGET_DIR" "${effective_merge_status:-unobserved}" "$degraded_components"
+    _record_deploy_stamp_verification "$TARGET_DIR" "${effective_merge_status:-unobserved}" \
+        "$degraded_components" "$deferred_harnesses"
 
     # Summary
     echo ""
+    if [[ -n "$deferred_harnesses" ]]; then
+        print_warning "Installation verification incomplete: native synchronization deferred for $deferred_harnesses"
+    fi
     if [[ $errors -eq 0 && $degraded_components -eq 0 ]]; then
-        print_success "Installation verified successfully"
+        if [[ -z "$deferred_harnesses" ]]; then
+            print_success "Installation verified successfully"
+        fi
     elif [[ $errors -eq 0 ]]; then
         print_error "Installation verification failed: $degraded_components degraded component(s)"
     elif [[ $degraded_components -gt 0 ]]; then

@@ -21,6 +21,9 @@ setup() {
     printf 'domains: []\n' > "$MANIFEST_APM_DOMAINS"
 
     SANDBOX=$(mktemp -d "${BATS_TMPDIR:-/tmp}/deploy_stale.XXXXXX")
+    export HOME="$SANDBOX/home"
+    export XDG_STATE_HOME="$SANDBOX/state"
+    mkdir -p "$HOME"
     export TARGET_DIR="$SANDBOX/dotclaude"
     export AGY_GEMINI_HOME="$SANDBOX/dotgemini"
     export CURSOR_TARGET_DIR="$SANDBOX/dotcursor"
@@ -123,6 +126,47 @@ teardown() {
     assert_output ""
 }
 
+@test "repoint_sibling_skill_links does not create a disabled Cursor skills link" {
+    export ENABLE_CURSOR=false ENABLE_DEVIN=false
+    export MANIFEST_SKILLS_DIR="$HOME/.manifest/skills"
+    mkdir -p "$MANIFEST_SKILLS_DIR"
+
+    run repoint_sibling_skill_links
+
+    assert_success
+    [ ! -e "$CURSOR_TARGET_DIR" ]
+    assert_equal "$(readlink "$ANTIGRAVITY_TARGET_DIR/skills")" "$MANIFEST_SKILLS_DIR"
+}
+
+@test "repoint_sibling_skill_links prunes disabled owned links even when the root is missing" {
+    export ENABLE_CURSOR=false ENABLE_ANTIGRAVITY=false
+    export MANIFEST_SKILLS_DIR="$HOME/.manifest/skills"
+    mkdir -p "$CURSOR_TARGET_DIR" "$ANTIGRAVITY_TARGET_DIR"
+    ln -s "$MANIFEST_SKILLS_DIR" "$CURSOR_TARGET_DIR/skills"
+    ln -s "$MANIFEST_SKILLS_DIR" "$ANTIGRAVITY_TARGET_DIR/skills"
+
+    run repoint_sibling_skill_links
+
+    assert_success
+    [ ! -L "$CURSOR_TARGET_DIR/skills" ]
+    [ ! -L "$ANTIGRAVITY_TARGET_DIR/skills" ]
+}
+
+@test "repoint_sibling_skill_links leaves a disabled user's foreign link and real directory in place" {
+    export ENABLE_CURSOR=false ENABLE_ANTIGRAVITY=false
+    export MANIFEST_SKILLS_DIR="$HOME/.manifest/skills"
+    mkdir -p "$MANIFEST_SKILLS_DIR" "$CURSOR_TARGET_DIR" "$ANTIGRAVITY_TARGET_DIR/skills"
+    ln -s "$HOME/own-skills" "$CURSOR_TARGET_DIR/skills"
+    printf 'preserve\n' > "$ANTIGRAVITY_TARGET_DIR/skills/own"
+
+    run repoint_sibling_skill_links
+
+    assert_success
+    assert_equal "$(readlink "$CURSOR_TARGET_DIR/skills")" "$HOME/own-skills"
+    [ ! -L "$ANTIGRAVITY_TARGET_DIR/skills" ]
+    assert_equal "$(cat "$ANTIGRAVITY_TARGET_DIR/skills/own")" "preserve"
+}
+
 # ---- end-to-end: deploy_configs() honoring ENABLE_CLAUDE for the "claude"
 # entry (#549 follow-up). The unit tests above hand-place files and never
 # exercise the real deploy path, so they could not catch that deploy_configs()
@@ -144,6 +188,8 @@ setup_e2e_deploy() {
     deploy_cursor_configs()      { :; }
     deploy_codex_configs()       { :; }
     deploy_antigravity_configs() { :; }
+    register_manifest_marketplace() { :; }
+    sync_all_native_harnesses()   { :; }
     deploy_sync_skills()         { :; }
 }
 
