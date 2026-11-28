@@ -70,9 +70,9 @@ def adopt_legacy_cursor_mcp(
 ) -> HarnessResult:
     """Recover ownership of exact catalog matches in the reserved namespace.
 
-    Only explicit reconcile repair of a verified legacy Cursor receipt with
-    empty plugin and ownership inventories calls this, after confirming the
-    canonical user marketplace at the desired ref.
+    Only explicit reconcile repair of a verified legacy Cursor receipt without
+    plugin IDs or a marketplace ownership entry calls this, after confirming
+    the canonical user marketplace at the desired ref.
     Consider only selected, verified MCPs and only the exact ``manifest-<name>``
     entry Manifest would have written. Never adopt custom or unprefixed entries.
     """

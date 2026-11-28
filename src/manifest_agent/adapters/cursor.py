@@ -29,9 +29,11 @@ from manifest_agent.models import (
     HarnessReceipt,
     HarnessResult,
     MarketplaceSourceKind,
+    OwnedEntry,
     ResultState,
 )
 from manifest_agent.ownership import (
+    OWNED_STATUS,
     OwnershipError,
     cursor_marketplace_ownership_errors,
     owned_capability_entry,
@@ -42,6 +44,9 @@ from manifest_agent.release import REPOSITORY_URL
 _ADAPTER_VERSION = "1"
 _COMMIT = re.compile(r"^[0-9a-fA-F]{40}(?:[0-9a-fA-F]{24})?$")
 _MARKETPLACE_CAPABILITY = "marketplace:manifest"
+_MARKETPLACE_OWNERSHIP = "marketplace.ownership"
+_LIST_MARKETPLACES = ("plugin", "marketplace", "list", "--format", "json")
+_RECONCILE_HINT = "`manifest reconcile --harness all --apply`"
 
 
 class CursorAdapter(CapabilityAdapterMixin):
@@ -92,16 +97,7 @@ class CursorAdapter(CapabilityAdapterMixin):
         invalid = _validate_desired(desired)
         if invalid is not None:
             return invalid
-        command, error = self._execute(
-            (
-                self.executable,
-                "plugin",
-                "marketplace",
-                "list",
-                "--format",
-                "json",
-            )
-        )
+        command, error = self._execute((self.executable, *_LIST_MARKETPLACES))
         if error is not None:
             return error
         assert command is not None
@@ -121,6 +117,10 @@ class CursorAdapter(CapabilityAdapterMixin):
         )
         return combine_results(marketplace, self._inspect_plugin_support())
 
+    def inspect_receipt(self, desired: DesiredState) -> HarnessResult:
+        """Also surface failed ownership adoption during read-only reconcile."""
+        return _with_recorded_ownership(self.inspect(desired), _prior_receipt(desired))
+
     def install(
         self, desired: DesiredState, *, legacy_repair: bool = False
     ) -> HarnessResult:
@@ -130,9 +130,14 @@ class CursorAdapter(CapabilityAdapterMixin):
             return invalid
         if desired.repository_url != self._repository_url:
             return _blocked("Cursor marketplace must use the canonical Manifest URL")
+        prior = _prior_receipt(desired)
         try:
-            entry = owned_capability_entry(
-                "marketplace", self._repository_url, env=self._env
+            entry = (
+                owned_capability_entry(
+                    "marketplace", self._repository_url, env=self._env
+                )
+                if prior is None
+                else None
             )
         except (OwnershipError, OSError) as error:
             return _blocked(str(error))
@@ -155,14 +160,19 @@ class CursorAdapter(CapabilityAdapterMixin):
         inspected = self.inspect(desired)
         if inspected.capabilities.get(_MARKETPLACE_CAPABILITY) != "verified":
             return inspected
-        marketplace = replace(inspected, owned_entries=(entry,))
-        capabilities = self.install_capabilities(desired)
-        if legacy_repair and any(map(_legacy_receipt, desired.prior_harness_receipts)):
-            try:
-                capabilities = adopt_legacy_cursor_mcp(capabilities, env=self._env)
-            except (CapabilityConflict, OwnershipError, OSError, ValueError) as error:
-                return combine_results(marketplace, capabilities, _blocked(str(error)))
-        return combine_results(marketplace, capabilities)
+        result = combine_results(inspected, self.install_capabilities(desired))
+        if entry is not None:
+            return _with_marketplace_ownership(result, entry)
+        if (
+            legacy_repair
+            and prior is not None
+            and _legacy_receipt(prior)
+            and result.state in {ResultState.READY, ResultState.DEGRADED}
+        ):
+            return _repair_legacy_ownership(result, self._repository_url, self._env)
+        # Refreshes can carry existing authority forward, but never claim a
+        # legacy marketplace before its MCP ownership has been repaired.
+        return _with_recorded_ownership(result, prior)
 
     def repair(self, desired: DesiredState) -> HarnessResult:
         """Repair an existing installation during explicit reconcile apply."""
@@ -176,16 +186,7 @@ class CursorAdapter(CapabilityAdapterMixin):
         identifiers: set[str] | None = None,
     ) -> tuple[AdapterPluginState, ...]:
         del desired, capture_backups, identifiers
-        command, error = self._execute(
-            (
-                self.executable,
-                "plugin",
-                "marketplace",
-                "list",
-                "--format",
-                "json",
-            )
-        )
+        command, error = self._execute((self.executable, *_LIST_MARKETPLACES))
         if error is not None or command is None:
             raise ValueError("Cursor marketplace inventory is unavailable")
         row, parse_error = _marketplace_row(command.stdout)
@@ -292,12 +293,76 @@ class CursorAdapter(CapabilityAdapterMixin):
             return None, _blocked(diagnostic)
 
 
+def _prior_receipt(desired: DesiredState) -> HarnessReceipt | None:
+    return next(
+        (
+            receipt
+            for receipt in desired.prior_harness_receipts
+            if receipt.harness == "cursor"
+        ),
+        None,
+    )
+
+
 def _legacy_receipt(receipt: HarnessReceipt) -> bool:
     return (
         receipt.harness == "cursor"
         and receipt.adapter_version == _ADAPTER_VERSION
         and receipt.verified
-        and not (receipt.errors or receipt.plugin_ids or receipt.owned_entries)
+        and not (receipt.errors or receipt.plugin_ids)
+        and all(entry.kind != "marketplace" for entry in receipt.owned_entries)
+    )
+
+
+def _repair_legacy_ownership(
+    result: HarnessResult, repository_url: str, env: Mapping[str, str] | None
+) -> HarnessResult:
+    try:
+        adopted = adopt_legacy_cursor_mcp(result, env=env)
+        entry = owned_capability_entry("marketplace", repository_url, env=env)
+    except (CapabilityConflict, OwnershipError, OSError, ValueError) as error:
+        # Native state is verified, but failed adoption grants no authority.
+        # Persist the failed capability so explicit reconcile can retry.
+        return _adoption_failed(result, str(error))
+    return _with_marketplace_ownership(adopted, entry)
+
+
+def _with_marketplace_ownership(
+    result: HarnessResult, entry: OwnedEntry
+) -> HarnessResult:
+    return replace(
+        result,
+        capabilities={**result.capabilities, _MARKETPLACE_OWNERSHIP: OWNED_STATUS},
+        owned_entries=(entry, *result.owned_entries),
+    )
+
+
+def _with_recorded_ownership(
+    result: HarnessResult, receipt: HarnessReceipt | None
+) -> HarnessResult:
+    status = receipt.capabilities.get(_MARKETPLACE_OWNERSHIP) if receipt else None
+    if status == "failed":
+        return _adoption_failed(result)
+    if status == OWNED_STATUS:
+        return replace(
+            result, capabilities={**result.capabilities, _MARKETPLACE_OWNERSHIP: status}
+        )
+    return result
+
+
+def _adoption_failed(result: HarnessResult, detail: str | None = None) -> HarnessResult:
+    message = f"Cursor legacy ownership adoption failed; rerun {_RECONCILE_HINT}"
+    if detail is not None:
+        message = f"{message}: {detail}"
+    return combine_results(
+        result,
+        HarnessResult(
+            "cursor",
+            ResultState.DEGRADED,
+            (),
+            {_MARKETPLACE_OWNERSHIP: "failed"},
+            errors=(redact_text(message),),
+        ),
     )
 
 

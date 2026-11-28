@@ -435,8 +435,10 @@ class ManifestService:
         return result
 
     @notes_retired_harnesses
-    def reconcile(self, apply: bool = False) -> ServiceReport:
-        """Inspect desired state and optionally repair owned harnesses."""
+    def reconcile(
+        self, apply: bool = False, *, adopt_legacy_ownership: bool = True
+    ) -> ServiceReport:
+        """Inspect or apply; only explicit reconcile opts into ownership adoption."""
         if apply:
             try:
                 with self.lock_factory(self.receipt_path.parent / "install.lock"):
@@ -444,7 +446,11 @@ class ManifestService:
                     if journal_error is not None:
                         return report("reconcile", {}, errors=(journal_error,))
                     receipt = read_receipt(self.receipt_path)
-                    return self._reconcile(receipt, apply=True)
+                    return self._reconcile(
+                        receipt,
+                        apply=True,
+                        adopt_legacy_ownership=adopt_legacy_ownership,
+                    )
             # constitution: exempt C-ERR -- service boundary converts failures to BLOCKED.
             except Exception as exception:
                 return report("reconcile", {}, errors=(diagnostic(exception),))
@@ -453,10 +459,14 @@ class ManifestService:
         # constitution: exempt C-ERR -- service boundary converts failures to BLOCKED.
         except Exception as exception:
             return report("reconcile", {}, errors=(diagnostic(exception),))
-        return self._reconcile(receipt, apply=False)
+        return self._reconcile(receipt, apply=False, adopt_legacy_ownership=False)
 
     def _reconcile(
-        self, receipt: InstallationReceipt | None, *, apply: bool
+        self,
+        receipt: InstallationReceipt | None,
+        *,
+        apply: bool,
+        adopt_legacy_ownership: bool,
     ) -> ServiceReport:
         if receipt is None:
             return report(
@@ -467,7 +477,13 @@ class ManifestService:
             return report("reconcile", {}, errors=(error,))
         assert desired is not None
         desired = with_prior_harness_receipts(desired, receipt)
-        result = _reconcile_desired(self, receipt, desired, apply=apply)
+        result = _reconcile_desired(
+            self,
+            receipt,
+            desired,
+            apply=apply,
+            adopt_legacy_ownership=adopt_legacy_ownership,
+        )
         return _reconcile_runtime_diagnostics(self, desired, result, apply=apply)
 
     @notes_retired_harnesses
@@ -835,7 +851,7 @@ def _with_native_version(
     return annotated
 
 
-def _reconcile_desired(service, receipt, desired, *, apply):
+def _reconcile_desired(service, receipt, desired, *, apply, adopt_legacy_ownership):
     selected, detections, missing, notes = _detect_reconcile(service, receipt)
     results = dict(missing)
     release_errors = identity_errors(receipt, desired, bundle_checksums(desired))
@@ -845,16 +861,14 @@ def _reconcile_desired(service, receipt, desired, *, apply):
         apply, release_errors, scoped_owned, owned_harnesses, service.source
     )
     if scope_error is not None:
-        return report(
-            "reconcile",
-            results,
-            notes,
-            (scope_error,),
-        )
+        return report("reconcile", results, notes, errors=(scope_error,))
     mutated_owned = set()
+    inspection_name = "inspect" if apply else "inspect_receipt"
+    install_name = "repair" if adopt_legacy_ownership else "install"
     for name in selected:
         adapter = service.adapters[name]
-        inspected = _adapter_call(name, adapter.inspect, desired)
+        inspect = getattr(adapter, inspection_name, adapter.inspect)
+        inspected = _adapter_call(name, inspect, desired)
         drift_errors = _harness_drift_errors(receipt, name, adapter, release_errors)
         current = (
             combine_results(_drift_result(name, drift_errors), inspected)
@@ -866,7 +880,7 @@ def _reconcile_desired(service, receipt, desired, *, apply):
             and name in receipt.harnesses
             and _is_repairable_result(current, inspected, drift_errors)
         ):
-            repair = getattr(adapter, "repair", adapter.install)
+            repair = getattr(adapter, install_name, adapter.install)
             installed = _adapter_call(name, repair, desired)
             mutated_owned.add(name)
             verified = _adapter_call(

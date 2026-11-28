@@ -204,19 +204,13 @@ def test_skill_run_missing_provider_is_a_stable_usage_error(tmp_path, monkeypatc
     assert "Traceback" not in result.output
 
 
-def test_update_is_an_alias_for_the_reconcile_repair_path(monkeypatch):
-    """`update` must apply, not merely inspect.
-
-    The capability already existed as `reconcile --apply`; the alias exists so
-    upgrading is discoverable without knowing that a command named for drift
-    inspection is also the upgrade path. If it ever stopped passing apply=True
-    it would silently become a no-op that reports success.
-    """
+def test_update_applies_without_adopting_legacy_ownership(monkeypatch):
+    """`update` applies changes but leaves ownership adoption to explicit reconcile."""
     seen = {}
 
     class FakeService:
-        def reconcile(self, apply=False):
-            seen["apply"] = apply
+        def reconcile(self, apply=False, *, adopt_legacy_ownership=True):
+            seen.update(apply=apply, adopt_legacy_ownership=adopt_legacy_ownership)
             return ServiceReport("reconcile", ResultState.READY, {})
 
     monkeypatch.setattr(cli_module, "_service", lambda **options: FakeService())
@@ -224,4 +218,4 @@ def test_update_is_an_alias_for_the_reconcile_repair_path(monkeypatch):
     result = CliRunner().invoke(cli_module.cli, ["update"])
 
     assert result.exit_code == 0
-    assert seen["apply"] is True
+    assert seen == {"apply": True, "adopt_legacy_ownership": False}
