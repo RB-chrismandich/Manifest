@@ -115,17 +115,17 @@
     "line": 12,
     "value": "click",
     "source_line": "import click",
-    "source_sha256": "0952635ac295163e8f9170b21f79521c77f256640b22c9704a74c161066d2a6a",
+    "source_sha256": "da83b15ff505dc7f8bc20e58e01bff6aeab2ceb63bd3dcbb66419aab68294783",
     "line_sha256": "76f34aeab5435eb20dc16b24cdf2568c6d8583fe89c8c9abed52a8e078733aca",
     "classification": "exact audited observer import dependency"
   },
   {
     "kind": "forbidden-runtime-path",
     "path": "plugins/manifest-workspace/runtime/observer/src/manifest_agent/cli.py",
-    "line": 236,
+    "line": 238,
     "value": "configs/claude/config",
     "source_line": "                Path(__file__).parents[2] / \"configs/claude/config/model_policy.yml\"",
-    "source_sha256": "0952635ac295163e8f9170b21f79521c77f256640b22c9704a74c161066d2a6a",
+    "source_sha256": "da83b15ff505dc7f8bc20e58e01bff6aeab2ceb63bd3dcbb66419aab68294783",
     "line_sha256": "856a3453ea9c717d20038fc9271d744b29fe8c4e67c4f83beaeebfe53d5bdf99",
     "classification": "conditional skill-command management fallback"
   },
@@ -379,7 +379,7 @@
     "line": 443,
     "value": "manifest-agent",
     "source_line": "                \"uvx --from manifest-agent manifest migrate \"",
-    "source_sha256": "7eeaa8ae3d144b8b2537ddf92c8d0d7467e80a229fef4f1948b935f4bec4f4ed",
+    "source_sha256": "e725bde5857b2ec32f17aacbef2556722ed7820868e292c131fdd2caf74c2306",
     "line_sha256": "3066eeb8270de28d1ac30d1baf995aca502b938ee7b73def54c16ccbb7482b86",
     "classification": "blocked migration resume diagnostic"
   },
@@ -389,7 +389,7 @@
     "line": 443,
     "value": "uvx --from manifest-agent",
     "source_line": "                \"uvx --from manifest-agent manifest migrate \"",
-    "source_sha256": "7eeaa8ae3d144b8b2537ddf92c8d0d7467e80a229fef4f1948b935f4bec4f4ed",
+    "source_sha256": "e725bde5857b2ec32f17aacbef2556722ed7820868e292c131fdd2caf74c2306",
     "line_sha256": "3066eeb8270de28d1ac30d1baf995aca502b938ee7b73def54c16ccbb7482b86",
     "classification": "blocked migration resume diagnostic"
   },
