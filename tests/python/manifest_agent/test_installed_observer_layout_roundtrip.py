@@ -266,7 +266,7 @@ def _configure_non_omp_adapter(native, desired, environment, tmp_path, harness):
                     )
                 response["stdout"] = json.dumps(rows)
     environment["HARNESS_STUB_RESPONSES"] = json.dumps(responses)
-    return desired, environment, native._adapter(harness, environment), marketplace_root
+    return desired, environment, native._adapter(harness, environment, desired), marketplace_root
 
 
 def _configure_codex_responses(desired, responses, tmp_path):

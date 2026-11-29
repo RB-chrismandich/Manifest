@@ -153,7 +153,7 @@ def _configured_environment(
     return environment
 
 
-def _adapter(harness: str, environment: dict[str, str]):
+def _adapter(harness: str, environment: dict[str, str], desired: DesiredState):
     def which(name: str) -> str | None:
         return shutil.which(name, path=environment["PATH"])
 
@@ -163,9 +163,7 @@ def _adapter(harness: str, environment: dict[str, str]):
     if harness == "codex":
         return CodexAdapter(**common)
     if harness == "cursor":
-        return CursorAdapter(
-            repository_url="https://example.invalid/Manifest.git", **common
-        )
+        return CursorAdapter(repository_url=desired.repository_url, **common)
     if harness == "antigravity":
         return AntigravityAdapter(**common)
     if harness == "devin":
@@ -274,7 +272,7 @@ def test_response_driven_production_adapters_complete_receipt_lifecycles(
 ) -> None:
     desired = _desired(harness)
     environment = _configured_environment(tmp_path, harness, desired)
-    adapter = _adapter(harness, environment)
+    adapter = _adapter(harness, environment, desired)
 
     detection = adapter.detect()
     log = tmp_path / "argv.jsonl"
