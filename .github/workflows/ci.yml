@@ -439,9 +439,9 @@ jobs:
       - name: Install pyyaml (for command-index + mcp.json generation)
         run: pip install pyyaml==6.0.2
 
-      - name: Verify symlinks are intact
+      - name: Verify Codex guide and shared asset symlinks
         run: |
-          echo "Checking symlinks..."
+          echo "Checking the Codex guide and configuration symlinks..."
           ERRORS=0
 
           check_symlink() {
@@ -470,8 +470,13 @@ jobs:
           check_symlink "configs/cursor/prompts"  "../claude/prompts"
           check_symlink "configs/cursor/.plans"   "../claude/.plans"
 
+          guide="configs/codex/AGENTS.md"
+          if [ ! -f "$guide" ] || [ -L "$guide" ] || [ ! -s "$guide" ]; then
+            echo "FAIL: $guide must be a nonempty regular file"
+            ERRORS=$((ERRORS + 1))
+          fi
+
           # configs/codex symlinks
-          check_symlink "configs/codex/AGENTS.md" "../../AGENTS.md"
           check_symlink "configs/codex/scripts"   "../claude/scripts"
           check_symlink "configs/codex/config"    "../claude/config"
           check_symlink "configs/codex/prompts"   "../claude/prompts"
@@ -485,11 +490,11 @@ jobs:
 
           if [ "$ERRORS" -gt 0 ]; then
             echo ""
-            echo "$ERRORS symlink(s) broken or missing"
+            echo "$ERRORS invalid configuration path(s)"
             exit 1
           fi
           echo ""
-          echo "All symlinks intact"
+          echo "Configuration paths are valid"
 
       - name: Reject paths differing only by case
         run: |

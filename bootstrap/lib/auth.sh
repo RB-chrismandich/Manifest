@@ -317,30 +317,23 @@ setup_manifest_state_dirs() {
         "$MANIFEST_STATE_DIR/orchestration"
         "$MANIFEST_OUTPUT_DIR"
         "$MANIFEST_TMP_DIR"
-        "$MANIFEST_STATE_DIR/claude"
-        "$MANIFEST_STATE_DIR/claude/outputs"
-        "$MANIFEST_STATE_DIR/claude/tmp"
-        "$MANIFEST_STATE_DIR/cursor"
-        "$MANIFEST_STATE_DIR/cursor/outputs"
-        "$MANIFEST_STATE_DIR/cursor/tmp"
-        "$MANIFEST_STATE_DIR/codex"
-        "$MANIFEST_STATE_DIR/codex/outputs"
-        "$MANIFEST_STATE_DIR/codex/tmp"
-        "$MANIFEST_STATE_DIR/codex/sessions"
-        "$MANIFEST_STATE_DIR/antigravity"
-        "$MANIFEST_STATE_DIR/antigravity/outputs"
-        "$MANIFEST_STATE_DIR/antigravity/tmp"
-        "$MANIFEST_STATE_DIR/devin"
-        "$MANIFEST_STATE_DIR/devin/outputs"
-        "$MANIFEST_STATE_DIR/devin/tmp"
     )
+    local harness harness_dir dir
+    for harness in claude cursor codex antigravity devin; do
+        bootstrap_harness_enabled "$harness" || continue
+        harness_dir="$MANIFEST_STATE_DIR/$harness"
+        state_dirs+=("$harness_dir" "$harness_dir/outputs" "$harness_dir/tmp")
+        if [[ "$harness" == codex ]]; then
+            state_dirs+=("$harness_dir/sessions")
+        fi
+    done
 
     for dir in "${state_dirs[@]}"; do
         mkdir -p "$dir"
         chmod 700 "$dir" 2> /dev/null || true
     done
 
-    print_success "State directories ready under $MANIFEST_STATE_DIR (including codex/sessions)"
+    print_success "State directories ready under $MANIFEST_STATE_DIR"
 }
 
 # Shared asset linking and MCP setup functions are sourced from:

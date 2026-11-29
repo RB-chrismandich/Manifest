@@ -101,6 +101,43 @@ def owned_capability_entry(
     return OwnedEntry(kind, identifier, _MARKER, target_path, proof)
 
 
+def cursor_marketplace_ownership_errors(
+    receipt: HarnessReceipt,
+    repository_url: str,
+    *,
+    env: Mapping[str, str] | None,
+    key_path: Path | None = None,
+) -> tuple[str, ...]:
+    """Require one privately authenticated Cursor marketplace at the canonical URL."""
+    entries = tuple(
+        entry for entry in receipt.owned_entries if entry.kind == "marketplace"
+    )
+    if not entries:
+        return (
+            "receipt lacks an owned marketplace; run "
+            "`manifest reconcile --harness all --apply` to refresh Cursor ownership",
+        )
+    if len(entries) != 1:
+        return ("receipt must contain exactly one owned marketplace",)
+    entry = entries[0]
+    if (
+        entry.identifier != repository_url
+        or entry.ownership_marker != _MARKER
+        or entry.target_path is not None
+    ):
+        return ("receipt contains invalid Cursor marketplace ownership",)
+    try:
+        secret = _load_secret(key_path or ownership_key_path(env))
+    except OwnershipError as error:
+        return (str(error),)
+    expected = _ownership_proof(secret, entry.kind, entry.identifier, None)
+    if not isinstance(entry.previous_checksum, str) or not hmac.compare_digest(
+        entry.previous_checksum, expected
+    ):
+        return ("receipt Cursor marketplace ownership proof does not match",)
+    return ()
+
+
 def owned_file_entry(
     identifier: str,
     target_path: Path,
@@ -783,7 +820,9 @@ def _codex_receipt_proof(secret: bytes, receipt: HarnessReceipt) -> str:
 
 
 def _canonical_identity(kind: str, identifier: str) -> str:
-    """Accept receipt-proven retired tools only long enough to remove them."""
+    """Name one authenticated resource, including receipt-proven retired tools."""
+    if kind == "marketplace":
+        return f"marketplace:{identifier}"
     if kind == "executable" and identifier in _RETIRED_EXECUTABLE_IDENTITIES:
         return f"executable:{identifier}"
     return capability_identity(kind, identifier)

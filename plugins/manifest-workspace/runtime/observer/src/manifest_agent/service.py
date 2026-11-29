@@ -447,8 +447,10 @@ class ManifestService:
         return result
 
     @notes_retired_harnesses
-    def reconcile(self, apply: bool = False) -> ServiceReport:
-        """Inspect desired state and optionally repair owned harnesses."""
+    def reconcile(
+        self, apply: bool = False, *, adopt_legacy_ownership: bool = True
+    ) -> ServiceReport:
+        """Inspect or apply; only explicit reconcile opts into ownership adoption."""
         if apply:
             try:
                 with self.lock_factory(self.receipt_path.parent / "install.lock"):
@@ -456,7 +458,11 @@ class ManifestService:
                     if journal_error is not None:
                         return report("reconcile", {}, errors=(journal_error,))
                     receipt = read_receipt(self.receipt_path)
-                    return self._reconcile(receipt, apply=True)
+                    return self._reconcile(
+                        receipt,
+                        apply=True,
+                        adopt_legacy_ownership=adopt_legacy_ownership,
+                    )
             # constitution: exempt C-ERR -- service boundary converts failures to BLOCKED.
             except Exception as exception:
                 return report("reconcile", {}, errors=(diagnostic(exception),))
@@ -465,18 +471,23 @@ class ManifestService:
         # constitution: exempt C-ERR -- service boundary converts failures to BLOCKED.
         except Exception as exception:
             return report("reconcile", {}, errors=(diagnostic(exception),))
-        return self._reconcile(receipt, apply=False)
+        return self._reconcile(receipt, apply=False, adopt_legacy_ownership=False)
 
     @notes_retired_harnesses
     def observe_prepared(
         self, receipt: InstallationReceipt, desired: DesiredState
     ) -> ServiceReport:
-        """Observe a locally prepared desired state without resolving a release."""
-        result = _reconcile_desired(self, receipt, desired, apply=False)
+        result = _reconcile_desired(
+            self, receipt, desired, apply=False, adopt_legacy_ownership=False
+        )
         return _reconcile_runtime_diagnostics(self, desired, result, apply=False)
 
     def _reconcile(
-        self, receipt: InstallationReceipt | None, *, apply: bool
+        self,
+        receipt: InstallationReceipt | None,
+        *,
+        apply: bool,
+        adopt_legacy_ownership: bool,
     ) -> ServiceReport:
         if receipt is None:
             return report(
@@ -487,7 +498,13 @@ class ManifestService:
             return report("reconcile", {}, errors=(error,))
         assert desired is not None
         desired = with_prior_harness_receipts(desired, receipt)
-        result = _reconcile_desired(self, receipt, desired, apply=apply)
+        result = _reconcile_desired(
+            self,
+            receipt,
+            desired,
+            apply=apply,
+            adopt_legacy_ownership=adopt_legacy_ownership,
+        )
         return _reconcile_runtime_diagnostics(self, desired, result, apply=apply)
 
     @notes_retired_harnesses
@@ -800,64 +817,7 @@ def _with_native_version(
     return annotated
 
 
-def _build_desired_state(service, receipt_release, *, exact_release):
-    selector: str | Path = (
-        receipt_release
-        if exact_release and receipt_release is not None
-        else service.source or service.release or receipt_release or __version__
-    )
-    try:
-        resolved = service.release_resolver(selector)
-        contracts = service.contract_loader(resolved.release_root / "plugins")
-        addon_contracts = service.addon_contract_loader(
-            resolved.release_root / "plugins"
-        )
-        authoritative_contracts = (*contracts, *addon_contracts)
-        service.capability_planner(authoritative_contracts, service.selected_optional)
-        marketplace_path = resolved.release_root / ".claude-plugin" / "marketplace.json"
-        catalog = (
-            load_catalog(marketplace_path)
-            if marketplace_path.exists()
-            else tuple(
-                CatalogPlugin(
-                    contract.name,
-                    contract.version,
-                    f"./plugins/{contract.name}",
-                )
-                for contract in authoritative_contracts
-            )
-        )
-        catalog_versions = {plugin.name: plugin.version for plugin in catalog}
-        for contract in authoritative_contracts:
-            if catalog_versions.get(contract.name) != contract.version:
-                raise ValueError(
-                    f"catalog identity for {contract.name} disagrees with its portable contract"
-                )
-        return (
-            with_source_fingerprints(
-                DesiredState(
-                    resolved.version,
-                    resolved.source_commit,
-                    resolved.source,
-                    resolved.marketplace_source,
-                    resolved.release_root,
-                    resolved.repository_url,
-                    resolved.source_dirty,
-                    resolved.archive_sha256,
-                    tuple(contracts),
-                    frozenset(service.selected_optional),
-                    service.harnesses,
-                    catalog,
-                    tuple(addon_contracts),
-                )
-            ),
-            None,
-        )
-    except Exception as exception:
-        return None, diagnostic(exception)
-
-
-def _reconcile_desired(service, receipt, desired, *, apply):
+def _reconcile_desired(service, receipt, desired, *, apply, adopt_legacy_ownership):
     selected, detections, missing, notes = _detect_reconcile(service, receipt)
     results = dict(missing)
     release_errors = identity_errors(receipt, desired, bundle_checksums(desired))
@@ -869,7 +829,14 @@ def _reconcile_desired(service, receipt, desired, *, apply):
     if scope_error is not None:
         return report("reconcile", results, notes, (scope_error,))
     repairable = _inspect_reconcile_targets(
-        service, receipt, desired, selected, release_errors, results, apply
+        service,
+        receipt,
+        desired,
+        selected,
+        release_errors,
+        results,
+        apply,
+        adopt_legacy_ownership,
     )
     if not apply:
         return report(
@@ -898,6 +865,7 @@ def _reconcile_desired(service, receipt, desired, *, apply):
         repairable,
         results,
         notes,
+        adopt_legacy_ownership=adopt_legacy_ownership,
     )
 
 
@@ -978,12 +946,23 @@ def _build_desired_state(
 
 
 def _inspect_reconcile_targets(
-    service, receipt, desired, selected, release_errors, results, apply
+    service,
+    receipt,
+    desired,
+    selected,
+    release_errors,
+    results,
+    apply,
+    adopt_legacy_ownership,
 ):
+    inspection_name = (
+        "inspect" if apply or adopt_legacy_ownership else "inspect_receipt"
+    )
     repairable = []
     for name in selected:
         adapter = service.adapters[name]
-        inspected = _adapter_call(name, adapter.inspect, desired)
+        inspect = getattr(adapter, inspection_name, adapter.inspect)
+        inspected = _adapter_call(name, inspect, desired)
         drift_errors = _harness_drift_errors(receipt, name, adapter, release_errors)
         current = (
             combine_results(_drift_result(name, drift_errors), inspected)
@@ -1010,12 +989,19 @@ def _apply_reconcile(
     repairable,
     results,
     notes,
+    *,
+    adopt_legacy_ownership,
 ):
     mutated_owned = set()
     with ObserverTransaction(desired, service.receipt_path) as runtime:
         for name in repairable:
             adapter = service.adapters[name]
-            installed = _adapter_call(name, adapter.install, desired)
+            install = (
+                getattr(adapter, "repair", adapter.install)
+                if adopt_legacy_ownership
+                else adapter.install
+            )
+            installed = _adapter_call(name, install, desired)
             mutated_owned.add(name)
             verified = _adapter_call(
                 name,

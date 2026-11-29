@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from manifest_agent.adapters.codex_mcp_inventory import McpInventoryObservation
 from manifest_agent.capability_cursor import (
+    cursor_mcp_key,
     cursor_mcp_path,
     read_cursor_document,
     write_json_atomic,
@@ -26,7 +27,6 @@ from manifest_agent.process import CommandRunner, CommandTimeoutError
 if TYPE_CHECKING:
     from manifest_agent.capabilities import CapabilityPlan, McpDefinition
 
-_CURSOR_KEY_PREFIX = "manifest-"
 _NATIVE_HTTP_COMMANDS = {
     "claude": lambda name, url: (
         "claude",
@@ -175,7 +175,7 @@ def _apply_cursor_mcp(
         servers = document.setdefault("mcpServers", {})
         if not isinstance(servers, dict):
             raise CapabilityConflict("Cursor mcpServers must be a JSON object")
-        key = f"{_CURSOR_KEY_PREFIX}{definition.name}"
+        key = cursor_mcp_key(definition.name)
         if key in servers:
             if servers[key] != desired:
                 raise CapabilityConflict(f"conflicting Cursor MCP entry {key}")

@@ -411,9 +411,7 @@ setup_verify_sandbox() {
         "$TARGET_DIR/config" \
         "$CODEX_TARGET_DIR/skills/code-audit" \
         "$MANIFEST_STATE_DIR/claude" \
-        "$MANIFEST_STATE_DIR/cursor" \
         "$MANIFEST_STATE_DIR/codex/sessions" \
-        "$MANIFEST_STATE_DIR/antigravity" \
         "$MANIFEST_OUTPUT_DIR" \
         "$MANIFEST_TMP_DIR"
     touch \
@@ -445,6 +443,29 @@ vstamp_val() { grep "^$1=" "$TARGET_DIR/config/deploy_stamp" | cut -d= -f2-; }
     assert_output --partial "Installation verified successfully"
     assert_equal "$(vstamp_val runtime_merge_status)" "merged"
     assert_equal "$(vstamp_val degraded_components)" "0"
+}
+
+@test "verify_installation: receipt-wide deferral is non-fatal and recorded, not reported as verified" {
+    setup_verify_sandbox
+    export CLAUDE_RUNTIME_MERGE_STATUS=merged
+    mkdir -p "$XDG_STATE_HOME/manifest"
+    local receipt="$XDG_STATE_HOME/manifest/installation.json"
+    printf '{"harnesses":{"cursor":{}}}\n' > "$receipt"
+
+    sync_native_plugins > /dev/null
+    run verify_installation
+    assert_success
+    assert_output --partial "native synchronization deferred for cursor"
+    refute_output --partial "Installation verified successfully"
+    assert_equal "$(vstamp_val deferred_harnesses)" "cursor"
+    assert_equal "$(vstamp_val degraded_components)" "0"
+
+    rm "$receipt"
+    unset MANIFEST_HARNESS_STATES
+    run verify_installation
+    assert_success
+    assert_output --partial "Installation verified successfully"
+    assert_equal "$(vstamp_val deferred_harnesses)" ""
 }
 
 @test "verify_installation: runtime_merge_status=failed returns non-zero without success message and records stamp" {

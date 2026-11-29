@@ -44,9 +44,8 @@ configs/                             # Deployment source configs (deployed to ~/
 │   ├── GEMINI.md                    # Orchestration guide for the Antigravity CLI (agy)
 │   └── (symlinks to ../claude/)     # config, skills, .plans
 ├── codex/                           # → ~/.codex/ (Codex CLI configuration)
-│   ├── AGENTS.md -> ../../AGENTS.md # Codex guide
+│   ├── AGENTS.md                   # Global Codex guide (copied)
 │   └── (symlinks to ../claude/)     # scripts, config, prompts, .plans
-    └── (symlinks to ../claude/)     # config, skills, .plans (no provider orchestration)
 
 .claude/                             # Repo-specific config only (does NOT override active sessions)
 ├── CLAUDE.md                        # Developer guide for working in this repo
@@ -66,7 +65,7 @@ bootstrap/                           # Modular bootstrap libraries + hookable mo
 │   ├── deploy.sh                    # Deploy/verify/summary routines
 │   └── mcp.sh                       # MCP configuration/install routines
 └── modules/README.md                # How to add custom bootstrap extensions
-AGENTS.md                            # AI agent instructions (Cursor, Claude, Codex, Antigravity)
+AGENTS.md                            # Repository guide for AI agents
 ```
 
 ## Bootstrap (macOS / Linux)
@@ -117,7 +116,7 @@ Antigravity) and required CLI installs are in
 | `configs/claude/CLAUDE.md` | Main current-host native orchestration guide |
 | `configs/cursor/rules/orchestration.mdc` | Cursor always-on guidance |
 | `configs/antigravity/GEMINI.md` | Antigravity CLI guide (deployed to `~/.gemini/GEMINI.md`) |
-| `configs/codex/AGENTS.md` | Codex CLI guide |
+| `configs/codex/AGENTS.md` | Global Codex CLI guide (deployed to `~/.codex/AGENTS.md`) |
 | `configs/claude/config/model_policy.yml` | Model tiers and CLI fallback for retained single-provider tools |
 | `configs/claude/scripts/git_platform.sh` | Platform detection script (github, gitlab, git) |
 | `plugins/manifest-forge/runtime/bin/linear_ops.sh` | Linear API wrapper for issue management (GraphQL) |
@@ -131,7 +130,7 @@ Antigravity) and required CLI installs are in
 | `configs/claude/config/validation_criteria.yml` | Tier 1 (critical) and Tier 2 (quality) validation rules |
 | `configs/claude/config/labels.yml` | Canonical label registry for GitHub, GitLab, and Linear |
 | `plugins/manifest-forge/runtime/bin/label_sync.sh` | Label sync script — reads registry, provisions labels across platforms |
-| `AGENTS.md` | AI agent instructions for all platforms (Cursor, Claude, Codex, Antigravity) |
+| `AGENTS.md` | Instructions for working in this repository |
 
 ## Available Commands
 
@@ -179,8 +178,9 @@ plugins/manifest-forge/runtime/bin/label_sync.sh --dry-run  # preview
 Create `plugins/<bundle>/skills/<name>/SKILL.md` (source of truth; `.apm/skills`
 is the generated mirror), give it a bundle in `skill_policies.yml` + the bundle's
 `plugin.json`, and add `tool_policies` in `command_config.yml` — then **run the
-generators**, or CI fails: `docs/COMMANDS.md`, the `configs/antigravity/GEMINI.md`/`AGENTS.md` index
-(`--inject-guides` — a *different* file set), and `configs/cursor/rules/`. Traps:
+generators**, or CI fails: `docs/COMMANDS.md`, the compact guide indexes (run
+`--inject-guides` for root `AGENTS.md`, `configs/codex/AGENTS.md`, and
+`configs/antigravity/GEMINI.md`), and `configs/cursor/rules/`. Traps:
 [docs/SKILL-NAMING.md](docs/SKILL-NAMING.md#lifecycle-adding-renaming-retiring).
 
 Skills are invoked as `/my-skill` in Claude Code.

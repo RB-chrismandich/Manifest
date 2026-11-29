@@ -17,6 +17,16 @@
   `--harness`) now validates the receipt with the shared env-check decoder:
   retired Gemini records are dropped, while non-object receipts, malformed
   records, and unknown harnesses degrade the report instead of being reconciled.
+- Make harness removal complete and durable. Cursor records ownership of the
+  canonical `manifest` marketplace and created `manifest-<name>` MCP entries;
+  explicit reconcile can adopt only matching legacy entries after confirming
+  the canonical user-scope marketplace, and uninstall removes receipt-owned
+  marketplace and MCP entries. Bootstrap honors disabled harnesses by deferring
+  receipt-wide update and Codex sync while a disabled harness remains owned.
+- Deploy Codex's dedicated global `AGENTS.md` with its generated skill index
+  and workflow reminders; the repository `AGENTS.md` is not a deployment source
+  or fallback.
+
 - Exclude source `.venv`, Python cache directories, and bytecode from Claude
   config deployment while preserving an existing destination runtime during
   backup-and-replace; dot-prefixed config such as `.plans` remains deployed.

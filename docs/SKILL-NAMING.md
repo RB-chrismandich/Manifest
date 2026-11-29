@@ -127,14 +127,14 @@ upload-to-stitch
 
 ## Lifecycle: adding, renaming, retiring
 
-A skill's name and description are **derived into four other places**. Editing
+A skill's name and description feed generated documents and rules. Editing
 the `SKILL.md` alone leaves the repo in a state CI rejects, so run the
 generators in the same commit.
 
 | Command | Writes |
 |---|---|
 | `configs/claude/scripts/generate_commands_doc.py` | `docs/COMMANDS.md` |
-| `configs/claude/scripts/generate_commands_doc.py --inject-guides` | `configs/antigravity/GEMINI.md`, `AGENTS.md` (the compact index) |
+| `configs/claude/scripts/generate_commands_doc.py --inject-guides` | Compact indexes in `configs/antigravity/GEMINI.md`, `configs/codex/AGENTS.md`, and root `AGENTS.md` |
 | `configs/claude/scripts/generate_cursor_rules.sh` | `configs/cursor/rules/*.mdc` |
 
 The two `generate_commands_doc.py` invocations write **different files** — running

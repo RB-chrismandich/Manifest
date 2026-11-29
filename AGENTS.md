@@ -1,3 +1,4 @@
+<!-- doc-type: reference -->
 # AGENTS.md
 
 > Repository context and guidance for AI coding agents (Cursor, Claude Code, Codex, Antigravity, etc.)
@@ -10,6 +11,7 @@
 
 This file provides guidance to AI coding agents when working with code in this repository.
 It follows the [AGENTS.md standard](https://agents.md/) for unified coding agent instructions.
+For global Codex instructions, see [the deployed guide](configs/codex/AGENTS.md).
 
 ## Risk-based review routing
 
@@ -39,11 +41,9 @@ Default MCP/tool routing — use the matching tool when the task domain matches
 **and that server is actually registered**. The list below is a domain map, not a
 promise of availability, so check your own tool list before routing to one.
 
-**Context7 is the only server registered by default**, on every platform that
-registers any (Claude via `mcp_user_servers.json`, Cursor via
-`configs/cursor/mcp.json`; Codex and
-Antigravity symlink the config and register nothing). One registry field —
-`shipped:` in `mcp_servers.yml` — decides this for all of them.
+**Context7 is the only Manifest default.** The `shipped:` field in
+`mcp_servers.yml` marks it as the default; sharing the catalog with a
+harness does not prove that the server is registered there.
 
 Everything else below is catalog-only: offered by `./bootstrap.sh --install-mcp`,
 absent until you ask for it, because each remote server costs an `npx mcp-remote`
@@ -107,7 +107,7 @@ platform-specific links, and manual-deployment caveats, read
 | `configs/claude/CLAUDE.md` | Main orchestration guide for Claude Code |
 | `configs/cursor/rules/orchestration.mdc` | Main orchestration guide for Cursor (always-on rule) |
 | `configs/antigravity/GEMINI.md` | Main orchestration guide for Antigravity (deployed to `~/.gemini/GEMINI.md`) |
-| `configs/codex/AGENTS.md` | Main orchestration guide for Codex CLI |
+| `configs/codex/AGENTS.md` | Global Codex CLI guide (deployed to `~/.codex/AGENTS.md`) |
 | `configs/claude/scripts/manifest_cli/` | Manifest CLI (`manifest smoke`, `manifest skill-run`, `manifest doctor`) |
 | `configs/claude/config/command_config.yml` | Thresholds, tool policies, model selection, error recovery |
 | `configs/claude/config/validation_criteria.yml` | Tier 1 (critical) and Tier 2 (quality) validation rules |

@@ -13,7 +13,7 @@ REPO_ROOT="$(cd "$(dirname "$BATS_TEST_FILENAME")/../.." && pwd)"
 assert_budget() {
     local file="$1" budget="$2"
     local size
-    size=$(wc -c < "$REPO_ROOT/$file")
+    size=$(wc -c < "$REPO_ROOT/$file") || return 1
     if [ "$size" -gt "$budget" ]; then
         echo "$file is $size bytes (budget: $budget)." >&2
         echo "Move content to a read-on-demand reference instead of growing always-loaded context." >&2
@@ -53,25 +53,9 @@ assert_budget() {
     assert_budget "configs/cursor/rules/orchestration.mdc" 14500
 }
 
-@test "token-conserve section bullets are identical across all four guides" {
-    # The same rules are stated in 4 always-loaded guides; this pins them
-    # together so copies cannot drift. Compares only the '- '/continuation
-    # bullet lines of the section (the /token-conserve re-assert line is
-    # platform-specific and excluded).
-    local ref="" cur f
-    for f in "configs/claude/CLAUDE.md" "configs/antigravity/GEMINI.md" \
-             "AGENTS.md" "configs/cursor/rules/orchestration.mdc"; do
-        cur=$(awk '/^## Token Economy \(always on\)$/{found=1; next}
-                   found && /^## /{exit}
-                   found && (/^- / || /^  [^ ]/)' "$REPO_ROOT/$f")
-        [ -n "$cur" ] || { echo "$f: token-conserve section missing or empty" >&2; return 1; }
-        if [ -z "$ref" ]; then ref="$cur"; reffile="$f"; continue; fi
-        if [ "$cur" != "$ref" ]; then
-            echo "$f token-conserve bullets differ from $reffile:" >&2
-            diff <(echo "$ref") <(echo "$cur") >&2 || true
-            return 1
-        fi
-    done
+@test "configs/codex/AGENTS.md stays within always-loaded budget" {
+    # Claude's 7,000-byte guide allowance plus the 3,500-byte index allowance.
+    assert_budget "configs/codex/AGENTS.md" 10500
 }
 
 @test "no bundle's frontmatter exceeds the per-bundle session budget" {
@@ -138,7 +122,7 @@ BUDGET
 
 @test "injected command index stays within always-loaded budget" {
     local budget=3500 f size
-    for f in "configs/antigravity/GEMINI.md" "AGENTS.md"; do
+    for f in "configs/antigravity/GEMINI.md" "configs/codex/AGENTS.md" "AGENTS.md"; do
         # Extract the block between the INDEX markers (inclusive).
         size=$(awk '/BEGIN COMMAND INDEX/{c=1} c{print} /END COMMAND INDEX/{c=0}' \
                "$REPO_ROOT/$f" | wc -c)

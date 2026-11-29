@@ -9,8 +9,10 @@ setup() {
     export BATS_TMPDIR="${BATS_TMPDIR:-/tmp}"
     SANDBOX=$(mktemp -d "$BATS_TMPDIR/deploy_codex_native.XXXXXX")
     export HOME="$SANDBOX/home"
+    export XDG_STATE_HOME="$HOME/.local/state"
     export SCRIPT_DIR="$REPO_ROOT"
-    export ENABLE_CODEX=true
+    export ENABLE_CLAUDE=true ENABLE_CODEX=true ENABLE_CURSOR=true ENABLE_ANTIGRAVITY=true ENABLE_DEVIN=true
+    unset MANIFEST_RECEIPT_UPDATED_FOR MANIFEST_HARNESS_STATES
     export UV_LOG="$SANDBOX/uv.log"
     mkdir -p "$HOME/.local/bin" "$SANDBOX/bin"
 
@@ -76,7 +78,9 @@ teardown() {
 @test "sync_all_native_harnesses advances existing receipt when Codex is disabled" {
     export ENABLE_CODEX=false
     mkdir -p "$HOME/.local/state/manifest"
-    printf '{"schema_version":1}\n' > "$HOME/.local/state/manifest/installation.json"
+    printf '{"schema_version":1,"harnesses":{"claude":{}}}\n' > "$HOME/.local/state/manifest/installation.json"
+    printf '#!/bin/sh\nexit 0\n' > "$SANDBOX/bin/claude"
+    chmod +x "$SANDBOX/bin/claude"
 
     run sync_native_plugins
     assert_success
@@ -86,7 +90,7 @@ teardown() {
     assert_equal "$(sed -n '1p' "$UV_LOG")" \
         "run --project $REPO_ROOT manifest update --source $REPO_ROOT --non-interactive --json"
     assert_equal "$(sed -n '2p' "$UV_LOG")" \
-        "run --project $REPO_ROOT manifest install --source $REPO_ROOT --non-interactive --json"
+        "run --project $REPO_ROOT manifest install --source $REPO_ROOT --harness claude --non-interactive --json"
 }
 
 @test "sync_all_native_harnesses advances existing receipt when Codex CLI is absent" {
@@ -107,7 +111,7 @@ teardown() {
 
 @test "deploy sequence updates existing receipt once across sync_native_plugins and sync_all_native_harnesses" {
     mkdir -p "$HOME/.local/state/manifest"
-    printf '{"schema_version":1}\n' > "$HOME/.local/state/manifest/installation.json"
+    printf '{"schema_version":1,"harnesses":{"codex":{}}}\n' > "$HOME/.local/state/manifest/installation.json"
 
     sync_native_plugins > /dev/null
     sync_all_native_harnesses > /dev/null
@@ -119,6 +123,75 @@ teardown() {
         "run --project $REPO_ROOT manifest bootstrap-sync --source $REPO_ROOT --harness codex --non-interactive --json"
     assert_equal "$(sed -n '3p' "$UV_LOG")" \
         "run --project $REPO_ROOT manifest install --source $REPO_ROOT --non-interactive --json"
+}
+
+@test "disabled receipt-owned harnesses defer both receipt-wide syncs once, but not filtered install" {
+    export ENABLE_CURSOR=false ENABLE_DEVIN=false
+    mkdir -p "$XDG_STATE_HOME/manifest"
+    printf '{"harnesses":{"codex":{"verified":true},"cursor":{},"devin":{}}}\n' > "$XDG_STATE_HOME/manifest/installation.json"
+
+    sync_native_plugins > "$SANDBOX/sync.out"
+    sync_all_native_harnesses >> "$SANDBOX/sync.out"
+
+    assert_equal "$(cat "$UV_LOG")" \
+        "run --project $REPO_ROOT manifest install --source $REPO_ROOT --harness codex --non-interactive --json"
+    run cat "$SANDBOX/sync.out"
+    local harness source_arg
+    printf -v source_arg '%q' "$REPO_ROOT"
+    for harness in cursor devin; do
+        assert_equal "$(grep -c "deferred: $harness is disabled" "$SANDBOX/sync.out")" 1
+        assert_output --partial "uv run --project $source_arg manifest uninstall --harness $harness --source $source_arg --non-interactive"
+        assert_output --partial "./bootstrap.sh --reconfigure --enable-$harness"
+    done
+    run _collect_degraded_harness_states
+    assert_success
+    assert_output $'cursor=DEFERRED\ndevin=DEFERRED'
+}
+
+@test "deferral remedies precede a blocked native install" {
+    export ENABLE_CURSOR=false
+    mkdir -p "$XDG_STATE_HOME/manifest"
+    printf '{"harnesses":{"cursor":{}}}\n' > "$XDG_STATE_HOME/manifest/installation.json"
+    cat > "$HOME/.local/bin/uv" <<'STUB'
+#!/bin/sh
+printf '{"operation":"install","state":"BLOCKED","errors":["existing receipt has incompatible release identity"]}\n'
+exit 1
+STUB
+
+    run sync_all_native_harnesses
+
+    assert_success
+    assert_line --index 0 --partial "Native synchronization deferred: cursor is disabled but still receipt-owned."
+    assert_line --index 0 --partial "manifest uninstall --harness cursor"
+    assert_line --index 0 --partial "./bootstrap.sh --reconfigure --enable-cursor"
+    assert_output --partial "Native plugin install failed (continuing)"
+    assert_output --partial "existing receipt has incompatible release identity"
+}
+
+@test "disabled but unowned harnesses do not defer Codex native sync with no receipt" {
+    export ENABLE_CURSOR=false ENABLE_DEVIN=false
+
+    run sync_native_plugins
+
+    assert_success
+    refute_output --partial "deferred"
+    assert_equal "$(cat "$UV_LOG")" \
+        "run --project $REPO_ROOT manifest bootstrap-sync --source $REPO_ROOT --harness codex --non-interactive --json"
+}
+
+@test "an unreadable receipt does not trigger disabled-harness deferral" {
+    export ENABLE_CURSOR=false
+    mkdir -p "$XDG_STATE_HOME/manifest"
+    printf '{\n' > "$XDG_STATE_HOME/manifest/installation.json"
+
+    run sync_native_plugins
+
+    assert_success
+    refute_output --partial "deferred"
+    assert_equal "$(sed -n '1p' "$UV_LOG")" \
+        "run --project $REPO_ROOT manifest update --source $REPO_ROOT --non-interactive --json"
+    assert_equal "$(sed -n '2p' "$UV_LOG")" \
+        "run --project $REPO_ROOT manifest bootstrap-sync --source $REPO_ROOT --harness codex --non-interactive --json"
 }
 
 @test "sync_all_native_harnesses ignores uv stderr chatter and clears fallback native_harnesses state after per-harness parse" {

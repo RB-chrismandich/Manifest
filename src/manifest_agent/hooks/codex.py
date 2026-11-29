@@ -1,13 +1,10 @@
 """Codex CLI adapter: `manifest hook codex <event>`.
 
-`configs/codex/AGENTS.md` states plainly: "Codex and Antigravity have no
-event-hook substrate." No Codex hook contract exists anywhere in this
-repository to vendor a shape from — so unlike the other three clients, this
-adapter declares zero supported events by construction, not by omission.
-Bounded/structural stdin handling still applies (a client that later grows a
-substrate must not get a worse contract than an unsupported one), and every
-event still reports the same honest `{"coverage": "unsupported"}` shape.
-`client_version_verified` is always false; see docs/SHARED_CHECKS_HOOKS.md.
+The workflow reminders in `configs/codex/AGENTS.md` are standing guidance.
+This shared-check adapter supports no Codex events by construction; native
+plugin hooks are separate. Bounded, structural stdin handling still applies.
+Well-formed events report `{"coverage": "unsupported"}` without running any
+checks or writing receipts. See docs/SHARED_CHECKS_HOOKS.md.
 """
 
 from __future__ import annotations

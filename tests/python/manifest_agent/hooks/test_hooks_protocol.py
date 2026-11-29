@@ -168,11 +168,11 @@ def test_cwd_traversal_is_blocked(hook_harness, client):
     assert not hook_harness.receipts()
 
 
-def test_codex_reports_every_event_unsupported_no_documented_substrate(hook_harness):
+def test_codex_shared_check_adapter_reports_all_events_unsupported(hook_harness):
     for event in ("Stop", "PreToolUse", "SessionStart", "AnythingAtAll"):
         result = hook_harness.invoke("codex", event, {"cwd": str(hook_harness.root)})
-        body = _stdout_json(result)
-        assert body["coverage"] == "unsupported"
+        assert result.returncode == 0
+        assert _stdout_json(result) == {"coverage": "unsupported"}
     assert not hook_harness.receipts()
 
 
