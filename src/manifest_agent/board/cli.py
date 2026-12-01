@@ -75,7 +75,10 @@ def setup(apply: bool, as_json: bool) -> None:
 @board.command()
 @click.option("--item", "item_id", required=True, help="Stable id for this work.")
 @click.option("--title", help="Card title (required the first time).")
-@click.option("--workstream", help="dev, admin, projects, wishlist, ...")
+@click.option(
+    "--workstream",
+    help="Workstream key from board.yml (dev, admin, research, family, ...).",
+)
 @click.option("--harness", help="claude-code, omp, codex, cursor, ...")
 @click.option("--step", type=click.Choice([step.value for step in Step]), default=None)
 @click.option("--summary", help="One or two lines on where the work stands.")

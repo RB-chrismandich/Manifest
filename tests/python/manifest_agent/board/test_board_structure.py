@@ -17,8 +17,12 @@ def test_plan_on_empty_account_lists_everything_and_writes_nothing(fake, config)
     planned = plan_layout(fake, config)
 
     assert planned[0] == "create project 'Agents'"
-    assert sum(entry.startswith("create project Agents/") for entry in planned) == 4
-    assert sum(entry.startswith("create section") for entry in planned) == 24
+    streams = len(config.workstreams)
+    assert streams == 8
+    assert (
+        sum(entry.startswith("create project Agents/") for entry in planned) == streams
+    )
+    assert sum(entry.startswith("create section") for entry in planned) == streams * 6
     assert "create label 'agent'" in planned
     assert fake.calls == []
 

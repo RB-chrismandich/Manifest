@@ -18,6 +18,14 @@ workstreams:
     name: Projects
   - key: wishlist
     name: Wishlist
+  - key: research
+    name: Research desk          # market and investing research, trade ideas
+  - key: family
+    name: Family and home        # gifts, school notes, house follow-ups
+  - key: maker
+    name: Maker builds           # hardware projects: parts, configs, bench tests
+  - key: reefbytes
+    name: ReefBytes ops          # partner updates, filings, finance admin
 
 default_workstream: dev
 

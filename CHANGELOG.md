@@ -5,8 +5,9 @@
 - Add `manifest board`, a Todoist kanban view of agent work. Agents record
   state with `manifest board report` (local ledger, no network) and delegate
   jobs are imported automatically; `manifest board sync` mirrors items onto one
-  board project per workstream (Dev fleet, Admin assistant, Projects, Wishlist)
-  under a single `Agents` root, with columns for each step and labels for device
+  board project per workstream (Dev fleet, Admin assistant, Projects, Wishlist,
+  Research desk, Family and home, Maker builds, ReefBytes ops) under a single
+  `Agents` root, with columns for each step and labels for device
   and harness. Moves, completions, and comments (`/cancel`, `/archive`,
   `/move-on`, `/review <harness>`, `/retry`, `/pause`, or free-text steering)
   come back as directives agents read from `manifest board inbox`. Setup and

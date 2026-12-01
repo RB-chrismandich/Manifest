@@ -14,13 +14,20 @@ Agents/                     (root project)
 ├── Dev fleet               Board view, one per workstream
 ├── Admin assistant
 ├── Projects
-└── Wishlist
+├── Wishlist
+├── Research desk           market and investing research, trade ideas
+├── Family and home         gifts, school notes, house follow-ups
+├── Maker builds            hardware projects: parts, configs, bench tests
+└── ReefBytes ops           partner updates, filings, finance admin
     columns: Queued | Planning | Working | Needs review | Blocked | Done
     labels:  agent, device-<machine>, harness-<tool>
 ```
 
 Filter across workstreams with ordinary Todoist filters, for example
 `##Agents & @harness-codex` or `##Agents & @device-mac-studio & /Needs review`.
+
+Workstream keys for `--workstream`: `dev`, `admin`, `projects`, `wishlist`,
+`research`, `family`, `maker`, `reefbytes`.
 
 Names, workstreams, and columns come from `src/manifest_agent/data/board.yml`;
 override any key in `~/.config/manifest/board.yml`.
