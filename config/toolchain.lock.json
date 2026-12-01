@@ -320,7 +320,7 @@
           "url": "file://uv.lock",
           "sha256": "1aa1673886b082cf5de1b9e5043feb383395e0cd934cd2511b08d71eb24849e7",
           "project_sha256": "411e7e6a1f7c4bef6a66113061e1cad7652bf23a3a56affb3065510778b3808e",
-          "exe_sha256": "b6d13cbd6785453d908fb3cebb96804a63589d7465b3c2402b7b5860bd968b53",
+          "exe_sha256": "f4ece9876775e6f2e365575fd2db0717a5a511ff0ba3f52c5f4ebbdb972fcf5e",
           "python_provider": {
             "implementation": "cpython",
             "version": "3.12.3",
