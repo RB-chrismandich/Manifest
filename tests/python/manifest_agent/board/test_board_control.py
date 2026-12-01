@@ -253,6 +253,19 @@ def test_release_returns_the_card_to_the_queue(run, fake, on):
     assert [r["task_id"] for r in json.loads(run("queue", "--json"))] == [card["id"]]
 
 
+def test_only_the_holding_device_can_release_a_claim(run, fake, on):
+    _task, card = _handoff(run, fake, on)
+    on("Laptop")
+    run("claim", card["id"], "--harness", "codex")
+    run("sync")
+    before = fake.get_task(card["id"])["description"]
+    on("Desk")
+    refused = CliRunner().invoke(cli, ["board", "release", card["id"]])
+    assert refused.exit_code == 1 and "only that device" in refused.output
+    assert fake.get_task(card["id"])["description"] == before
+    assert json.loads(run("queue", "--json")) == []
+
+
 def test_winner_ignores_a_release_from_a_different_device():
     marker = "[manifest]"
     comments = [

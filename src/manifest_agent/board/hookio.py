@@ -39,10 +39,10 @@ from manifest_agent.board.reports import (
 )
 from manifest_agent.board.routing import (
     due,
+    fit,
     for_session,
     mark_delivered,
     owner_of,
-    render,
     stop_directive,
 )
 
@@ -164,20 +164,26 @@ def _directives_text(
     now, fresh = time.time(), event == "start"
     try:
         with locked(ledger, config, HOOK_LOCK_SECONDS) as state:
-            shown = due(state, spec.harness, session, now, fresh_start=fresh)
+            pending = due(state, spec.harness, session, now, fresh_start=fresh)
+            shown, text = fit(pending, CONTEXT_CAP)
             mark_delivered(state, shown, session, now)
     except LockBusy:
         state = preview(ledger, config)
-        shown = [
-            directive
-            for directive in due(state, spec.harness, session, now, fresh_start=fresh)
-            if (owner := owner_of(state, directive)) and owner.session == session
-        ]
+        shown, text = fit(
+            [
+                directive
+                for directive in due(
+                    state, spec.harness, session, now, fresh_start=fresh
+                )
+                if (owner := owner_of(state, directive)) and owner.session == session
+            ],
+            CONTEXT_CAP,
+        )
         if shown:
             ids = [d.directive_id for d in shown]
             payload = {"ids": ids, "session": session, "at": now}
             record(ledger, config, "delivered", payload, timeout=0)
-    return render(shown)[:CONTEXT_CAP] if shown else ""
+    return text
 
 
 def is_ack_command(payload: dict, pending: set[str]) -> bool:

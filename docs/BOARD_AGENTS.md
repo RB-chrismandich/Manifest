@@ -124,7 +124,10 @@ manifest board ack comment:1234 --by "$SESSION"
   choosing and reserving happen in one ledger transaction, so two sessions
   never both get it. While the ledger is busy, a hook still shows the
   session its own directives but holds back `/review` and other
-  harness-wide requests until the lock is free.
+  harness-wide requests until the lock is free. A hook shows only as many
+  directives as fit in about 9,000 characters and marks only those delivered;
+  the rest come with the next prompt. One comment too long on its own is cut,
+  keeps its `ack` line, and says to read the full comment on the card.
 - **Redelivery**: an unacknowledged directive is shown again when its session
   starts again, and again after 30 minutes. An unclaimed `/review` goes to
   another session of that harness after 30 minutes.
@@ -201,7 +204,8 @@ device name with spaces, such as `Mac Studio`, keeps its own claim. The
 winner's next sync moves the card to its device and harness, the device that
 took the handoff stops writing to it, and that device still checks off your
 original task when the card reaches Done. `release` puts the card back in Up
-next as an unassigned card of the intake device.
+next as an unassigned card of the intake device. Only the device that holds the
+claim can release it; another device's `release` is refused and changes nothing.
 
 ## Steering from a chat client
 

@@ -27,7 +27,7 @@ Offline
 from __future__ import annotations
 
 import shlex
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from manifest_agent.board.ledger import LedgerState
 from manifest_agent.board.model import Action, Directive
@@ -142,3 +142,26 @@ def render(directives: list[Directive]) -> str:
     ids = " ".join(shlex.quote(d.directive_id) for d in directives)
     lines.append(f"When handled, run: manifest board ack {ids}")
     return "\n".join(lines)
+
+
+TRIMMED = " [cut to fit; read the full comment on the card]"
+
+
+def fit(directives: list[Directive], cap: int) -> tuple[list[Directive], str]:
+    """The leading directives whose rendered text fits in ``cap``, and that text.
+
+    Only the returned directives should be marked delivered; the rest wait
+    for the next prompt. A first directive too long on its own is shortened
+    (its text only, never the acknowledgement line) so it is still delivered.
+    """
+    chosen: list[Directive] = []
+    for directive in directives:
+        if len(render([*chosen, directive])) > cap:
+            break
+        chosen.append(directive)
+    if chosen or not directives:
+        return chosen, render(chosen)
+    first = directives[0]
+    over = len(render([first])) - cap + len(TRIMMED)
+    cut = replace(first, text=first.text[: max(0, len(first.text) - over)] + TRIMMED)
+    return [first], render([cut])

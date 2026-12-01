@@ -309,3 +309,31 @@ def test_ack_while_the_ledger_is_busy_is_queued_not_confirmed(run):
     with locked(ledger, load_config()) as state:
         assert state.inbox == []
     assert spool_for(ledger).pending() == []
+
+
+def test_a_batch_too_long_for_the_context_waits_rather_than_vanishing(xdg):
+    payload = {"session_id": "s"}
+    _hook("claude-code", "SessionStart", payload)
+    item_id = session_item_id("claude-code", "Mac Studio", "s")
+    _queue(item_id, text="a" * 8800, did="long")
+    _queue(item_id, text="second note", did="next")
+
+    first = _hook("claude-code", "UserPromptSubmit", payload)
+    context = first["hookSpecificOutput"]["additionalContext"]
+    assert "[long]" in context and "manifest board ack long" in context
+    assert "second note" not in context  # held back, not marked delivered
+    assert "next" not in Ledger().read().deliveries
+
+    second = _hook("claude-code", "UserPromptSubmit", payload)
+    assert "second note" in second["hookSpecificOutput"]["additionalContext"]
+
+
+def test_one_oversized_comment_is_cut_but_keeps_its_ack_line(xdg):
+    payload = {"session_id": "s"}
+    _hook("claude-code", "SessionStart", payload)
+    _queue(session_item_id("claude-code", "Mac Studio", "s"), text="b" * 20000)
+    reply = _hook("claude-code", "UserPromptSubmit", payload)
+    context = reply["hookSpecificOutput"]["additionalContext"]
+    assert len(context) <= 9000
+    assert "cut to fit" in context
+    assert context.endswith("manifest board ack d1")
