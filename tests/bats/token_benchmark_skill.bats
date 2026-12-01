@@ -131,6 +131,7 @@ teardown() {
 run_preflight() {
     extract_prerequisites_block > "$SANDBOX/preflight.sh"
     mkdir -p "$SANDBOX/repo/tests/token_benchmark"
+    : > "$CALL_LOG"
     run env -u ANTHROPIC_API_KEY PATH="$MOCK_BIN:$PATH" "$@" \
         bash -c 'cd "$1" && bash "$2"' _ "$SANDBOX/repo" "$SANDBOX/preflight.sh"
 }
@@ -158,4 +159,34 @@ run_preflight() {
     assert_success
     assert_output --partial "ANTHROPIC_API_KEY: not needed"
     refute_output --partial "ANTHROPIC_API_KEY: missing"
+}
+
+# --- Prerequisites: the SDK probe stays off the no-API paths -----------------
+# `uv run --group benchmark` can resolve and install dependencies, so the
+# preflight must never reach the recording uv stub for --cli-only or
+# --report-only, and must reach it exactly once on the API path.
+
+@test "preflight never invokes uv for --report-only" {
+    run_preflight ARGUMENTS="--report-only"
+    assert_success
+    assert_output --partial "SDK check: skipped"
+    run grep -c '^uv ' "$CALL_LOG"
+    assert_output "0"
+}
+
+@test "preflight never invokes uv for --cli-only" {
+    run_preflight ARGUMENTS="--suite academic --providers antigravity --cli-only"
+    assert_success
+    assert_output --partial "SDK check: skipped"
+    run grep -c '^uv ' "$CALL_LOG"
+    assert_output "0"
+}
+
+@test "preflight probes the SDK through uv once on the API path" {
+    run_preflight ARGUMENTS="--providers claude" ANTHROPIC_API_KEY="sk-test-preflight-sentinel"
+    assert_success
+    assert_output --partial "anthropic: missing"
+    refute_output --partial "sk-test-preflight-sentinel"
+    run grep -c '^uv run --group benchmark ' "$CALL_LOG"
+    assert_output "1"
 }
