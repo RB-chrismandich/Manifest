@@ -34,28 +34,33 @@ if [ ! -d tests/token_benchmark ]; then
   exit 2
 fi
 
-# API key -- needed only when the API path runs, i.e. unless $ARGUMENTS has
-# --cli-only or --report-only (the same rule the Execution block uses).
-# Test for a non-empty value and never print it.
+# The API path runs unless $ARGUMENTS has --cli-only or --report-only (the
+# same rule the Execution block uses). Only the API path needs the API key,
+# uv or the SDKs, so neither mode below touches them.
 case " ${ARGUMENTS:-} " in
-  *" --cli-only "* | *" --report-only "*)
-    echo "ANTHROPIC_API_KEY: not needed (no API path)" ;;
-  *)
-    if [ -n "${ANTHROPIC_API_KEY:-}" ]; then
-      echo "ANTHROPIC_API_KEY: set"
-    else
-      echo "ANTHROPIC_API_KEY: missing (required for the API path; --cli-only skips it)"
-    fi ;;
+  *" --cli-only "* | *" --report-only "*) API_PATH=0 ;;
+  *) API_PATH=1 ;;
 esac
+
+# API key -- test for a non-empty value and never print it.
+if [ "$API_PATH" = 0 ]; then
+  echo "ANTHROPIC_API_KEY: not needed (no API path)"
+elif [ -n "${ANTHROPIC_API_KEY:-}" ]; then
+  echo "ANTHROPIC_API_KEY: set"
+else
+  echo "ANTHROPIC_API_KEY: missing (required for the API path; --cli-only skips it)"
+fi
 
 # CLI binaries
 command -v claude    && echo "claude binary: ok"    || echo "claude binary: missing"
 command -v agy       && echo "agy binary: ok"       || echo "agy binary: missing (antigravity)"
 
 # Python packages (uv-managed via the `benchmark` dependency group — #547).
-# Only relevant to the API path (claude); skip entirely for a --cli-only run
-# (e.g. antigravity), which needs neither uv nor these SDKs.
-if command -v uv >/dev/null 2>&1; then
+# Probed only on the API path: `uv run --group benchmark` can resolve and
+# install dependencies, which --cli-only and --report-only must never trigger.
+if [ "$API_PATH" = 0 ]; then
+  echo "SDK check: skipped (no API path; uv not needed)"
+elif command -v uv >/dev/null 2>&1; then
   uv run --group benchmark python -c "import anthropic; print(f'anthropic {anthropic.__version__}: ok')" 2>/dev/null || echo "anthropic: missing — check [dependency-groups].benchmark in pyproject.toml"
 else
   echo "uv: missing — required only for the API path (claude); not needed for --cli-only"
