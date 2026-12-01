@@ -140,3 +140,16 @@ def test_a_filter_the_plan_cannot_hold_does_not_fail_setup(run, fake, monkeypatc
 
     assert "Needs you filter was not" in output
     assert fake.find("projects", name="Agents")
+
+
+def test_a_report_that_only_changes_workstream_moves_the_card(run, fake):
+    run("setup", "--apply")
+    run("report", "--item", "w", "--title", "Tidy inbox", "--step", "working")
+    run("sync")
+    run("report", "--item", "w", "--workstream", "admin")
+    run("sync")
+
+    (task,) = fake.find("tasks", content="Tidy inbox")
+    project = fake.objects["projects"][task["project_id"]]
+    section = fake.objects["sections"][task["section_id"]]
+    assert (project["name"], section["name"]) == ("Admin assistant", "Working")

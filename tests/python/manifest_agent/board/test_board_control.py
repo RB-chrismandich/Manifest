@@ -217,6 +217,19 @@ def test_two_sessions_on_one_device_cannot_both_win(run, fake, on):
     run("claim", card["id"], "--harness", "codex", "--session", "b", code=1)
 
 
+def test_a_command_after_a_claim_reaches_the_claiming_session(run, fake, on):
+    _task, card = _handoff(run, fake, on)
+    on("Laptop")
+    run("claim", card["id"], "--harness", "codex", "--session", "s1")
+    fake.human_comment(card["id"], "/cancel")  # before the footer names codex
+    run("sync")
+    run("sync")
+    pending = json.loads(
+        run("inbox", "--harness", "codex", "--session", "s1", "--json")
+    )
+    assert [d["action"] for d in pending] == ["cancel"]
+
+
 def test_claimant_takes_the_card_and_the_intake_device_lets_go(run, fake, on):
     task, card = _handoff(run, fake, on)
     item_id = f"gtd-{task['id']}"

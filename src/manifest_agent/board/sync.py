@@ -233,10 +233,10 @@ class BoardSync(BoardView):
             item.session,
         )
         state.written[item.item_id] = link
-        target = self._section(item)
+        target = _target(self.layout, self.config, item, card, task)
         planned = str(task.get("section_id") or "")
         fresh = False  # reread from Todoist in this call
-        if item.step.value != card.pushed and planned != target:
+        if target and planned != target:
             task, fresh = self._recheck(card.task_id), True
             if task is None:
                 return False  # left the board; the next pull retires it
@@ -304,8 +304,11 @@ class BoardSync(BoardView):
         rebuilt = link is None
         if link is None:
             link = state.written[card.item_id] = Written(card.task_id, at=now)
-        link.harness, link.session = card.harness, card.session or None
-        address = (card.task_id, card.harness, card.session or None)
+        pending = state.queue.get(card.item_id, {})  # newer than the footer
+        harness = str(pending.get("harness") or card.harness)
+        session = pending.get("session", card.session) or None
+        link.harness, link.session = harness, session
+        address = (card.task_id, harness, session)
         head = Step(card.step) if card.step else None
         seen = card.seen
         if head is not None and (seen is None or seen.step is not head):
@@ -380,6 +383,23 @@ def _pull_gone(
     state.retire(item_id, now)
     found = directives.from_removal(item_id, origin, now=now)
     return _addressed(found, link.task_id, link.harness, link.session)
+
+
+def _target(
+    layout: Layout, config: BoardConfig, item: WorkItem, card: Card, task: dict
+) -> str:
+    """The column the report moves the card to, or "" to leave it where it is.
+
+    A new step moves it; so does a new workstream, which keeps the column a
+    person may have dragged it to. Otherwise a human drag stands.
+    """
+    key = config.workstream(item.workstream).key
+    if item.step.value != card.pushed:
+        return layout.section_id(key, item.step)
+    if layout.projects[key] == str(task.get("project_id")):
+        return ""
+    head = layout.step_of(str(task.get("section_id") or ""))
+    return layout.section_id(key, head or item.step)
 
 
 def _addressed(
