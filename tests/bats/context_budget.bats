@@ -48,8 +48,8 @@ assert_budget() {
     # Cursor's alwaysApply rule (`~/.cursor/rules/orchestration.mdc`) is loaded
     # every session, same as the CLAUDE.md guides above. Baseline 12652 after
     # porting the WS-2 CLAUDE.md-parity items (Reference Index, Graphify note,
-    # sync-skills note, CONSIDER tier, code-audit thresholds; the /token-conserve
-    # note was later retired); budget restores ~15% headroom (2026-07-11 cursor-feature-parity).
+    # sync-skills note, CONSIDER tier, code-audit thresholds, /token-conserve
+    # note); budget restores ~15% headroom (2026-07-11 cursor-feature-parity).
     assert_budget "configs/cursor/rules/orchestration.mdc" 14500
 }
 

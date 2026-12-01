@@ -35,7 +35,7 @@ The table below is generated from the skill catalog — do not edit it by hand.
 <!-- BEGIN GENERATED COMMANDS (command_catalog.py) — do not edit by hand -->
 <!-- Regenerate: configs/claude/scripts/generate_commands_doc.py -->
 
-_119 commands, generated from `.apm/skills/*/SKILL.md`._
+_120 commands, generated from `.apm/skills/*/SKILL.md`._
 
 ### Git & PRs
 
@@ -157,6 +157,7 @@ _119 commands, generated from `.apm/skills/*/SKILL.md`._
 | `/learning-capture` | Append, query, increment, and render structured lessons from an XDG-owned JSONL knowledge base; capture is advisory and independent of the primary task verdict. | Append, query, increment, and render structured lessons from an XDG-owned JSONL knowledge base; capture is advisory and independent of the primary task verdict. | available |
 | `/memory-compress` | Compress or summarize memory/log entries — distill a session/transcript into a dated one-line entry, or selectively compress/rotate existing memory entries (daily summary, developer-shorthand rewrite, one-sentence log line) while preserving durable source provenance. | Compress or summarize memory/log entries — distill a session/transcript into a dated one-line entry, or selectively compress/rotate existing memory entries (daily summary, developer-shorthand rewrite, one-sentence log line) while preserving durable source provenance. | available |
 | `/session-checkpoint` | Write a compact continuation checkpoint to XDG state when context is high, preserving decisions, progress, blockers, and verification evidence with integrity-checked durable continuity. | Write a compact continuation checkpoint to XDG state when context is high, preserving decisions, progress, blockers, and verification evidence with integrity-checked durable continuity. | available |
+| `/token-conserve` | Switch the current session into terse, surgical, clarify-first mode to cut token usage. Invoke when responses are verbose, during long refactors, or to conserve budget. Opt-in session mutator — re-invoke if it wears off. | Switch the current session into terse, surgical, clarify-first mode to cut token usage. | available |
 
 ### Uncategorized
 

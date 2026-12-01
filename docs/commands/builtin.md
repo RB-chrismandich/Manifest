@@ -76,8 +76,9 @@ the guidance component's generated `contextFileName`; Cursor loads it from the
 bootstrap-deployed `configs/cursor/rules/orchestration.mdc`. Devin has no
 delivery path today: its single `global_rules.md` file is owned by the
 `manifest-i-have-adhd` bundle, and sharing it needs an extension to the Devin
-adapter's owned-file ownership model. The `/token-conserve` fallback that
-covered that gap was retired on 2026-12-01.
+adapter's owned-file ownership model. `/token-conserve` therefore stays
+available specifically to cover that Devin gap; retire it once the Devin
+adapter work ships.
 
 `token-benchmark` is a repo-local maintainer skill in `.claude/skills`; it is
 not shipped in any bundle.

@@ -212,7 +212,8 @@
           "skill:prompt-optimize",
           "skill:session-checkpoint",
           "skill:skill-evolve",
-          "skill:test-isolate-ambient"
+          "skill:test-isolate-ambient",
+          "skill:token-conserve"
         ],
         "stitch-design": [
           "agent:design-lens-reviewer",
@@ -482,7 +483,8 @@
           "skill:prompt-optimize",
           "skill:session-checkpoint",
           "skill:skill-evolve",
-          "skill:test-isolate-ambient"
+          "skill:test-isolate-ambient",
+          "skill:token-conserve"
         ],
         "stitch-design": [
           "agent:design-lens-reviewer",
@@ -754,7 +756,8 @@
           "skill:prompt-optimize",
           "skill:session-checkpoint",
           "skill:skill-evolve",
-          "skill:test-isolate-ambient"
+          "skill:test-isolate-ambient",
+          "skill:token-conserve"
         ],
         "stitch-design": [
           "agent:design-lens-reviewer",
@@ -1022,7 +1025,8 @@
           "skill:prompt-optimize",
           "skill:session-checkpoint",
           "skill:skill-evolve",
-          "skill:test-isolate-ambient"
+          "skill:test-isolate-ambient",
+          "skill:token-conserve"
         ],
         "stitch-design": [
           "agent:design-lens-reviewer",
@@ -1290,7 +1294,8 @@
           "skill:prompt-optimize",
           "skill:session-checkpoint",
           "skill:skill-evolve",
-          "skill:test-isolate-ambient"
+          "skill:test-isolate-ambient",
+          "skill:token-conserve"
         ],
         "stitch-design": [
           "agent:design-lens-reviewer",

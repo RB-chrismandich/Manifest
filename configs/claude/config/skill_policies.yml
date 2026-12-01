@@ -9,18 +9,18 @@
 # A PR that adds or removes a skill MUST change the matching partition count and
 # catalog expected_total in the same commit, and give the new skill a bundle or
 # classify it as an independent marketplace addon.
-domain_expected_total: 119
+domain_expected_total: 120
 addon_expected_total: 0
 # Eight canonical domains plus the policy addon. This deliberately excludes
 # independent marketplace addons from the policy partition.
-policy_expected_total: 119
+policy_expected_total: 120
 independent_addon_expected_total: 0
 # Marketplace addons are intentionally installable without selecting a domain
 # bundle, but still appear in the global catalog and reference-validation gate.
 independent_addons: {}
 # The exact global mirror/catalog count, including independent marketplace
 # addons. Consumers that inspect every installed skill must use this field.
-expected_total: 119
+expected_total: 120
 
 # Codex loads skill names, descriptions, and paths into the initial model prompt,
 # capped at 2% of context (or 8,000 characters when context is unknown). Keep only
@@ -187,7 +187,7 @@ bundles:
     - spec-implement-loop
     - spec-review
 
-  manifest-workspace:  # 13 skills
+  manifest-workspace:  # 14 skills
     - ai-hooks-integration
     - automation-rework-breakeven
     - deploy-reconcile
@@ -201,6 +201,7 @@ bundles:
     - session-checkpoint
     - skill-evolve
     - test-isolate-ambient
+    - token-conserve
 
   stitch-design:  # 26 skills
     - a11y-audit

@@ -260,7 +260,8 @@
     "./skills/prompt-optimize",
     "./skills/session-checkpoint",
     "./skills/skill-evolve",
-    "./skills/test-isolate-ambient"
+    "./skills/test-isolate-ambient",
+    "./skills/token-conserve"
   ],
   "version": "0.8.0"
 }

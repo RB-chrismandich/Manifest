@@ -24,6 +24,8 @@ Apply at all times, in every session:
 - Default dispatched agents to Sonnet through the current host's native control;
   OMP uses `task.agentModelOverrides`, never a task-item `model` field.
 
+`/token-conserve` re-asserts this mode if drift is noticed mid-session.
+
 ## Native Sub-Agent Dispatch
 
 Use the current host's supported native mechanism: OMP uses `task` and `hub`;

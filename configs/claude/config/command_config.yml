@@ -482,6 +482,18 @@ tool_policies:
 
     subagents: never
     subagent_rationale: Diagnoses one environment into a single summary table; sequential checks.
+  token-conserve:
+    allowed:
+      - Read
+      - Glob
+      - Grep
+    forbidden:
+      - Bash
+      - Write
+    validation_tier: 2
+
+    subagents: never
+    subagent_rationale: Session-mode mutator that changes output behavior; nothing to dispatch.
   renovate-config:
     allowed:
       - Read
