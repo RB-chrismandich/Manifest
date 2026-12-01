@@ -60,7 +60,12 @@ from manifest_agent.board.model import Directive, Step, WorkItem
 from manifest_agent.board.remote import Card, Seen
 from manifest_agent.board.structure import Layout, ensure_labels
 from manifest_agent.board.todoist import TodoistClient
-from manifest_agent.board.view import BoardView, ScopeError, allowed_authors
+from manifest_agent.board.view import (
+    BoardView,
+    ScopeError,
+    allowed_authors,
+    user_task_open,
+)
 
 __all__ = [
     "BoardSync",
@@ -150,7 +155,8 @@ class BoardSync(BoardView):
             else:
                 if item_id not in state.written:  # made before a lost reply
                     report.created.append(item_id)
-                self._update(state, item, card, stamp, report)
+                if not self._update(state, item, card, stamp, report):
+                    continue  # the card changed mid-pass; keep the report
             state.queue.pop(item_id, None)
             self.checkpoint()
         self._reuse = frozenset({"archive"})
@@ -215,7 +221,8 @@ class BoardSync(BoardView):
         card: Card,
         now: float,
         report: SyncReport,
-    ) -> None:
+    ) -> bool:
+        """Write the report onto its card; False if the card changed mid-pass."""
         task = self._active_tasks()[card.task_id]
         head = self.layout.step_of(str(task.get("section_id") or ""))
         seen = card.seen or Seen(head or item.step, 0, now)
@@ -227,7 +234,14 @@ class BoardSync(BoardView):
         )
         state.written[item.item_id] = link
         target = self._section(item)
-        if item.step.value != card.pushed and str(task.get("section_id")) != target:
+        planned = str(task.get("section_id") or "")
+        fresh = False  # reread from Todoist in this call
+        if item.step.value != card.pushed and planned != target:
+            task, fresh = self._recheck(card.task_id), True
+            if task is None:
+                return False  # left the board; the next pull retires it
+            if str(task.get("section_id") or "") != planned:
+                return False  # moved by hand; the next pull reads the move
             head = self.layout.step_of(target) or item.step
             link.expect = head.value  # a pull that finds it there knows why
             self.checkpoint()
@@ -239,10 +253,14 @@ class BoardSync(BoardView):
             self.checkpoint()
         payload = card_payload(self.config, item, seen)
         if _differs(task, payload):
+            task = task if fresh else self._recheck(card.task_id)
+            if task is None:
+                return False
             self.client.update_task(card.task_id, payload)
             task.update(payload)
             report.updated.append(item.item_id)
         link.expect, link.at = "", now
+        return True
 
     def _section(self, item: WorkItem) -> str:
         key = self.config.workstream(item.workstream).key
@@ -262,7 +280,9 @@ class BoardSync(BoardView):
         tasks = self._active_tasks()
         for item_id, link in list(state.written.items()):
             if not link.retired and link.task_id not in tasks:
-                self._add(state, report, self._pull_gone(state, item_id, link, stamp))
+                _add(
+                    state, report, _pull_gone(self.client, state, item_id, link, stamp)
+                )
         live: set[str] = set()
         for card in self._cards():
             if not self._mine(state, card):
@@ -276,26 +296,6 @@ class BoardSync(BoardView):
         state.forget_acks(live, stamp)
         self._reuse = frozenset({"push", "archive"})
         return report
-
-    @staticmethod
-    def _add(state: LedgerState, report: SyncReport, found: Directive) -> None:
-        if state.add_directive(found):
-            report.directives.append(found)
-
-    def _pull_gone(
-        self, state: LedgerState, item_id: str, link: Written, now: float
-    ) -> Directive:
-        """Retire an item whose card left the board; it is never written again."""
-        task = self.client.get_task(link.task_id)
-        if task is None or task.get("is_deleted"):
-            origin = "delete"
-        elif task.get("checked"):
-            origin = "complete"
-        else:  # moved into a project outside the board: the user took it over
-            origin = "moved"
-        state.retire(item_id, now)
-        found = directives.from_removal(item_id, origin, now=now)
-        return _addressed(found, link.task_id, link.harness, link.session)
 
     def _pull_card(
         self, state: LedgerState, card: Card, now: float, report: SyncReport
@@ -315,13 +315,13 @@ class BoardSync(BoardView):
                 found = directives.from_move(
                     card.item_id, seen.step, head, now, seq=seen.count + 1
                 )
-                self._add(state, report, _addressed(found, *address))
+                _add(state, report, _addressed(found, *address))
                 self.checkpoint()  # queued before the footer says it was seen
                 self._set_seen(card, Seen(head, seen.count + 1, now))
             self.checkpoint()
         link.expect = ""
         for found in self.new_comments(state, card, rebuilt, now):
-            self._add(state, report, _addressed(found, *address))
+            _add(state, report, _addressed(found, *address))
 
     # -- tidy ----------------------------------------------------------------
 
@@ -345,8 +345,13 @@ class BoardSync(BoardView):
             in_done = card.step == Step.DONE.value
             if not in_done or seen is None or seen.step is not Step.DONE:
                 continue
-            if stamp - seen.at < hours * 3600 or self.user_task_open(card):
+            if stamp - seen.at < hours * 3600 or user_task_open(self.client, card):
                 continue
+            live = self._recheck(card.task_id)
+            if live is None or (
+                self.layout.step_of(str(live.get("section_id") or "")) is not Step.DONE
+            ):
+                continue  # left the board or Done since the pass began
             self.client.set_task_completed(card.task_id, True)
             self._active_tasks().pop(card.task_id, None)
             state.written.setdefault(card.item_id, Written(card.task_id))
@@ -354,6 +359,27 @@ class BoardSync(BoardView):
             report.archived.append(card.item_id)
             self.checkpoint()
         return report
+
+
+def _add(state: LedgerState, report: SyncReport, found: Directive) -> None:
+    if state.add_directive(found):
+        report.directives.append(found)
+
+
+def _pull_gone(
+    client: TodoistClient, state: LedgerState, item_id: str, link: Written, now: float
+) -> Directive:
+    """Retire an item whose card left the board; it is never written again."""
+    task = client.get_task(link.task_id)
+    if task is None or task.get("is_deleted"):
+        origin = "delete"
+    elif task.get("checked"):
+        origin = "complete"
+    else:  # moved into a project outside the board: the user took it over
+        origin = "moved"
+    state.retire(item_id, now)
+    found = directives.from_removal(item_id, origin, now=now)
+    return _addressed(found, link.task_id, link.harness, link.session)
 
 
 def _addressed(

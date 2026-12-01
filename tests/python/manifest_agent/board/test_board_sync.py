@@ -418,3 +418,79 @@ def test_another_devices_cards_are_left_alone(engine, fake, config, layout):
     assert report.directives == []
     assert mine.written == {}
     assert fake.calls == []
+
+
+# -- writes reread the card: the pass's snapshot can go stale ------------------
+
+
+def test_a_card_checked_off_after_the_pull_is_not_written(engine, state, fake):
+    engine.push(state, now=0.0)
+    task_id = _task_id(state)
+    engine.pull(state, now=1.0)  # the snapshot the push reuses
+    fake.human_complete(task_id)
+    fake.calls.clear()
+
+    _report(state, Step.REVIEW, title="Renamed")
+    pushed = engine.push(state, now=2.0)
+
+    assert (pushed.moved, pushed.updated, fake.calls) == ([], [], [])
+    assert "fix-login" in state.queue  # kept until the next pull retires it
+    directives = engine.pull(state, now=3.0).directives
+    assert [(d.action, d.origin) for d in directives] == [(Action.ARCHIVE, "complete")]
+    engine.push(state, now=4.0)
+    assert fake.calls == [] and state.queue == {}
+
+
+def test_a_card_moved_by_hand_after_the_pull_is_not_moved_back(
+    engine, state, layout, fake
+):
+    engine.push(state, now=0.0)
+    task_id = _task_id(state)
+    engine.pull(state, now=1.0)
+    blocked = layout.section_id("dev", Step.BLOCKED)
+    fake.human_move(task_id, blocked)
+    fake.calls.clear()
+
+    _report(state, Step.REVIEW)
+    pushed = engine.push(state, now=2.0)
+
+    assert (pushed.moved, fake.calls) == ([], [])
+    assert fake.objects["tasks"][task_id]["section_id"] == blocked
+    moves = engine.pull(state, now=3.0).directives
+    assert len(moves) == 1 and moves[0].directive_id.startswith("move:")
+    assert "fix-login" in state.queue  # written after the pull has read the move
+
+
+def test_a_done_card_moved_out_of_done_after_the_pull_is_not_archived(
+    engine, state, layout, fake
+):
+    _report(state, Step.DONE)
+    engine.push(state, now=0.0)
+    task_id = _task_id(state)
+    engine.pull(state, now=DAY)
+    fake.human_move(task_id, layout.section_id("dev", Step.WORKING))
+    fake.calls.clear()
+
+    assert engine.archive_done(state, now=2 * DAY).archived == []
+    assert fake.calls == []
+    assert fake.objects["tasks"][task_id]["checked"] is False
+
+
+def test_the_pull_does_not_write_a_card_checked_off_while_it_runs(
+    engine, state, layout, fake, monkeypatch
+):
+    engine.push(state, now=0.0)
+    task_id = _task_id(state)
+    fake.human_move(task_id, layout.section_id("dev", Step.REVIEW))
+    reads = fake.list_objects
+
+    def check_off_mid_pull(kind, params=None):
+        if kind == "comments":  # read after the snapshot, before the footer write
+            fake.human_complete(task_id)
+        return reads(kind, params)
+
+    monkeypatch.setattr(fake, "list_objects", check_off_mid_pull)
+    fake.calls.clear()
+    engine.pull(state, now=1.0)
+
+    assert ("update", task_id) not in fake.calls

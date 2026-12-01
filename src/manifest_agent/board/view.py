@@ -49,6 +49,26 @@ class BoardView:
                     self._snapshot[str(task["id"])] = task
         return self._snapshot
 
+    def _recheck(self, task_id: str) -> dict | None:
+        """The task as Todoist has it right before a write, or None if it left.
+
+        The snapshot plans a pass; a card can be checked off, deleted, or moved
+        out of the board while the pass runs, so every write rereads it first.
+        A card that left is dropped from the snapshot and the next pull
+        retires it.
+        """
+        try:
+            live = remote.live_task(self.client, self.layout, task_id)
+        except remote.RemoteScopeError:
+            if self._snapshot is not None:
+                self._snapshot.pop(task_id, None)
+            return None
+        if self._snapshot is None:
+            return live
+        task = self._snapshot.setdefault(task_id, {})
+        task.update(live)
+        return task
+
     def _card(self, task_id: str) -> Card | None:
         task = self._active_tasks().get(task_id)
         return remote.to_card(task, self.config, self.layout) if task else None
@@ -124,31 +144,18 @@ class BoardView:
         return found
 
     def _set_seen(self, card: Card, seen: Seen) -> None:
-        task = self._active_tasks()[card.task_id]
+        task = self._recheck(card.task_id)
+        if task is None:
+            return
         description = remote.with_seen(str(task.get("description") or ""), seen)
         self.client.update_task(card.task_id, {"description": description})
         task["description"] = description
-
-    def user_task_open(self, card: Card) -> bool:
-        """A handoff whose own task is still open: the handoff closes that first."""
-        kind, _, ref = card.source.partition(" ")
-        if kind != "gtd" or not ref:
-            return False
-        task = self.client.get_task(ref)
-        return bool(task) and not task.get("checked") and not task.get("is_deleted")
 
     # -- comments from agents -------------------------------------------------
 
     def comment(self, task_id: str, text: str, author: str) -> str:
         """Post a bot-marked comment (agent update, receipt, or peer review)."""
-        task = self.client.get_task(task_id)
-        live = (
-            task is not None
-            and not task.get("checked")
-            and not task.get("is_deleted")
-            and str(task.get("project_id")) in self.layout.project_ids()
-        )
-        if not live:
+        if self._recheck(task_id) is None:
             raise ScopeError(
                 f"card {task_id} is no longer active on the agent board; "
                 "not touching it"
@@ -158,6 +165,15 @@ class BoardView:
             "comments", {"task_id": task_id, "content": body}
         )
         return str(created["id"])
+
+
+def user_task_open(client: TodoistClient, card: Card) -> bool:
+    """A handoff whose own task is still open: the handoff closes that first."""
+    kind, _, ref = card.source.partition(" ")
+    if kind != "gtd" or not ref:
+        return False
+    task = client.get_task(ref)
+    return bool(task) and not task.get("checked") and not task.get("is_deleted")
 
 
 def allowed_authors(client: TodoistClient, config: BoardConfig) -> frozenset[str]:

@@ -174,7 +174,10 @@ projects unshared.
 
 When a command is received, Manifest posts one receipt comment saying what will
 actually happen (`control.receipts: false` turns these off). A `/review` receipt
-never says a reviewer started, because Manifest never starts one.
+never says a reviewer started, because Manifest never starts one. The command is
+saved for the agent before the receipt is posted, and each receipt ends with
+`(re <directive id>)`, so a sync that fails partway neither repeats a receipt
+nor loses one: the next sync checks the card for that tag.
 
 ## Reviews
 

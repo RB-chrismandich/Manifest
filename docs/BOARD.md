@@ -135,7 +135,9 @@ and a public HTTPS endpoint, which a laptop does not have.
 
 Each sync reads Todoist before it writes: cards you deleted, checked off, or
 moved out of the Agents project are retired first, and a card is only written
-to while its live task is active on a board. The last-write checkpoint is saved
+to while its live task is active on a board. Each write rereads its card first,
+so a card you check off, move out, or drag to another column while a sync runs
+is left alone and the next sync reads what you did. The last-write checkpoint is saved
 after every write to Todoist, so a sync that fails halfway (a network error, a rate limit)
 keeps what it already did; the next run picks up from there without
 duplicating cards, and a card whose create went through but was never recorded

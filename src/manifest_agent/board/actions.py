@@ -14,7 +14,7 @@ from __future__ import annotations
 from manifest_agent.board.config import BoardConfig
 from manifest_agent.board.ledger import LedgerState
 from manifest_agent.board.model import Action, Directive
-from manifest_agent.board.sync import BoardSync, ScopeError, SyncReport
+from manifest_agent.board.sync import BoardSync, ScopeError
 
 
 def _stop_receipt(directive: Directive, device: str, verb: str) -> str:
@@ -63,23 +63,42 @@ def receipt_text(
     return None
 
 
-def post_receipts(
-    engine: BoardSync, state: LedgerState, report: SyncReport
-) -> list[str]:
-    """Reply once on each card whose new directive needs a receipt.
+def receipt_tag(directive: Directive) -> str:
+    """The end of a receipt, naming the directive it answers."""
+    return f"(re {directive.directive_id})"
 
-    A pull reports each directive once, so each receipt is posted once.
+
+def _answered(engine: BoardSync, task_id: str, tag: str) -> bool:
+    marker = engine.config.bot_marker
+    return any(
+        str(comment.get("content") or "").startswith(marker)
+        and str(comment.get("content") or "").rstrip().endswith(tag)
+        for comment in engine.comments(task_id)
+    )
+
+
+def post_receipts(engine: BoardSync, state: LedgerState) -> list[str]:
+    """Reply once on each card whose queued directive needs a receipt.
+
+    The pulled directives are saved first, so hooks see them even if a
+    receipt fails. Each receipt ends with its directive's tag, and the card's
+    own comments decide whether it was posted, so a pass that died after
+    posting does not post it twice and one that died before still posts it.
     """
     if not engine.config.control.receipts:
         return []
+    engine.checkpoint()
     posted = []
-    for directive in report.directives:
+    for directive in list(state.inbox):
         text = receipt_text(state, engine.config, directive)
-        task_id = directive.meta.get("task")
+        task_id = str(directive.meta.get("task") or "")
         if text is None or not task_id:
             continue
+        tag = receipt_tag(directive)
+        if _answered(engine, task_id, tag):
+            continue
         try:
-            engine.comment(str(task_id), text, "board")
+            engine.comment(task_id, f"{text} {tag}", "board")
         except ScopeError:
             continue  # the card left the board; the archive covers it
         posted.append(directive.directive_id)

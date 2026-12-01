@@ -352,3 +352,54 @@ def test_failed_load_stops_and_is_reported(tmp_path, monkeypatch):
     target = schedule.plan("/m", 10, "systemd", tmp_path)
     failed = schedule.install(target, lambda c: 1)
     assert failed == ["systemctl --user daemon-reload"]
+
+
+def _inbox_ids(run):
+    return [d["directive_id"] for d in json.loads(run("inbox", "--json"))]
+
+
+def test_a_sync_that_fails_after_a_receipt_keeps_the_command_and_says_it_once(
+    run, fake, monkeypatch
+):
+    run("report", "--item", "a", "--title", "Job A", "--session", "s1")
+    run("sync")
+    task = _card(fake, "Job A")
+    fake.human_comment(task["id"], "/cancel")
+
+    def push_fails(*_args, **_kwargs):
+        raise RuntimeError("network went away")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(board_cli.BoardSync, "push", push_fails)
+        run("sync", code=1)
+
+    assert len(_inbox_ids(run)) == 1  # hooks see the cancel despite the failure
+    run("sync")
+    assert len(_bot_comments(fake, task["id"])) == 1
+
+
+def test_a_receipt_that_failed_to_post_is_posted_by_the_next_sync(
+    run, fake, monkeypatch
+):
+    run("report", "--item", "a", "--title", "Job A", "--session", "s1")
+    run("report", "--item", "b", "--title", "Job B")
+    run("sync")
+    task = _card(fake, "Job A")
+    fake.human_comment(task["id"], "/cancel")
+    other = _card(fake, "Job B")  # pulled after Job A; its move saves the ledger
+    fake.human_move(other["id"], fake.find("sections", name="Needs you")[0]["id"])
+    posts = fake.create_object
+
+    def comments_fail(kind, payload):
+        if kind == "comments":
+            raise RuntimeError("network went away")
+        return posts(kind, payload)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(fake, "create_object", comments_fail)
+        run("sync", code=1)
+
+    run("sync")
+    run("sync")
+    (note,) = _bot_comments(fake, task["id"])
+    assert "next hook event" in note

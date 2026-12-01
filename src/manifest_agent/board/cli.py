@@ -207,7 +207,7 @@ def _run(
     engine = BoardSync(client, config, layout, checkpoint)
     handoff = GtdHandoff(client, config, layout, checkpoint, engine)
     report_ = engine.pull(state)
-    post_receipts(engine, state, report_)
+    post_receipts(engine, state)
     handoff.intake(state, report_)
     engine.push(state, report_)
     engine.archive_done(state, report_)
