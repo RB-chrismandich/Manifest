@@ -361,10 +361,9 @@ def status(as_json: bool) -> None:
 
 
 def _register_agent_commands() -> None:
-    from manifest_agent.board import cli_agents, cli_bridge
+    from manifest_agent.board import cli_agents
 
     cli_agents.register(board)
-    cli_bridge.register(board)
 
 
 _register_agent_commands()

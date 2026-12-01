@@ -1,6 +1,6 @@
 """Board operations that work on Todoist alone, with no device ledger.
 
-These are what any device, or the hosted bridge, can do: read cards, post a
+These are what any device can do without its ledger: read cards, post a
 comment, move a card, and claim open work. Every write first re-reads the
 task and refuses unless it is active in one of the board's workstream
 projects (the same live scope rule as sync).

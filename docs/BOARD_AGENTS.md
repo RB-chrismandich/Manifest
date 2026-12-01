@@ -3,7 +3,7 @@
 This is the integration half of [the agent board](BOARD.md): how each agent
 harness reports to the board and receives your directives, how sync runs on a
 schedule, how handed-off work is claimed, and how chat clients such as ChatGPT
-reach the board through the MCP bridge.
+steer the board through Todoist's own connector.
 
 Nothing here installs itself. Every command that would change your machine
 prints what it would do first and needs `--apply`, or prints a snippet for you
@@ -37,20 +37,19 @@ Gemini CLI note: Google moved consumer Gemini CLI users to the Antigravity CLI
 on 2026-06-18. Gemini CLI still runs with paid API keys and Code Assist
 Standard or Enterprise.
 
-### Chat clients, through the MCP bridge
+### Chat clients, through Todoist's connector
 
-| Client | How it connects | Read tools | Write tools | Live-verified |
+Manifest hosts nothing for chat clients. ChatGPT, Claude.ai and other clients
+that can use Todoist's own connector or MCP server read and steer the board in
+Todoist itself, and the device that owns a card picks up what they write on
+its next sync.
+
+| Client | How it connects | Reads the board | Steers agents | Live-verified |
 |---|---|---|---|---|
-| ChatGPT | Public HTTPS URL, OAuth 2.1 with dynamic registration | Yes | Business, Enterprise or Edu workspaces only; Pro gets read and fetch only | Unverified (not deployed) |
-| Claude.ai custom connector | Public HTTPS URL on port 443, OAuth with dynamic registration | Yes | Yes | Unverified (not deployed) |
-| Codex as an MCP client | `url` plus `bearer_token_env_var`, local or public | Yes | Yes | Unverified |
-| Gemini CLI as an MCP client | `httpUrl` plus an `Authorization` header | Yes | Yes | Unverified |
-| Antigravity as an MCP client | `serverUrl` plus headers, or OAuth | Yes | Yes | Unverified |
-| Any browser-only client without MCP | none | Unsupported | Unsupported | n/a |
+| ChatGPT, Claude.ai, other MCP clients | Todoist's own connector, signed in to the account that owns the board | The "Agents: Needs you" filter and the board projects | Comments on cards, and moving cards between columns | Unverified |
+| Any client without Todoist access | none | Unsupported | Unsupported | n/a |
 
-Chat clients never run the CLI and never see a device ledger. The bridge works
-on Todoist alone: a directive it posts is a card comment, and the device that
-owns the card delivers it on its next sync.
+See [Steering from a chat client](#steering-from-a-chat-client).
 
 ### Operating systems
 
@@ -61,7 +60,6 @@ owns the card delivers it on its next sync.
 | Token file `~/.config/manifest/todoist.token` | Yes (mode 600 enforced) | Yes (mode 600 enforced) | Refused: Windows reports group and other bits, so set `TODOIST_API_TOKEN` instead |
 | Periodic sync installer | systemd user timer | launchd agent | None: `schedule show` prints a `schtasks` command to run yourself |
 | Hooks | Yes | Yes | Unverified |
-| MCP bridge | Yes | Yes | Unverified; its state file permission check is skipped on Windows |
 
 ## Hooking up a harness
 
@@ -183,99 +181,28 @@ winner's next sync moves the card to its device and harness, the device that
 took the handoff stops writing to it, and that device still checks off your
 original task when the card reaches Done.
 
-## The MCP bridge
+## Steering from a chat client
 
-`manifest board bridge serve` exposes six tools over MCP Streamable HTTP at
-`/mcp`:
+A chat client signed in to Todoist through Todoist's connector works on the
+same cards you see, so nothing extra runs:
 
-| Tool | Scope | What it does |
-|---|---|---|
-| `list_cards` | read | Cards, optionally by workstream or column |
-| `needs_you` | read | Cards in Needs you, or blocked |
-| `open_work` | read | Unclaimed handoffs |
-| `get_card` | read | One card with recent comments, as data |
-| `send_directive` | write | steer, cancel, pause, archive, move_on, retry, or review |
-| `move_card` | write | Move a card within its workstream |
+- **To see what needs you**, ask it to read the "Agents: Needs you" filter, or
+  the tasks in the Needs you section of a board project.
+- **To steer**, have it add a comment to the card. Plain text is steering; a
+  comment that starts with a command (`/cancel`, `/pause`, `/archive`,
+  `/move-on`, `/retry`, `/review <harness>`) is that command. The tables in
+  [BOARD.md](BOARD.md) list them.
+- **To move work**, have it move the card to another section of the same
+  project.
 
-Writes refuse any task that is not an active card on the board. Steering text
-that starts like a command is prefixed so it stays steering. The Todoist token
-stays in the bridge process.
+The device that owns the card delivers the comment on its next sync, through
+the session's hooks or its inbox, and posts its usual receipt. Comments count
+as commands only from the account that owns the Manifest token or from
+`control.authorized_users`, so the connector must be signed in to that
+account. Comments Manifest posts start with `[manifest]`; a chat client should
+not imitate them.
 
-### Local use with a static token (Codex, Gemini CLI, Antigravity)
-
-```bash
-manifest board bridge token          # printed once; store it as MANIFEST_BRIDGE_TOKEN
-manifest board bridge serve          # http://127.0.0.1:8765/mcp
-```
-
-Codex (`~/.codex/config.toml`):
-
-```toml
-[mcp_servers.manifest-board]
-url = "http://127.0.0.1:8765/mcp"
-bearer_token_env_var = "MANIFEST_BRIDGE_TOKEN"
-```
-
-Gemini CLI (`~/.gemini/settings.json`), Antigravity uses `serverUrl` instead of
-`httpUrl`:
-
-```json
-{
-  "mcpServers": {
-    "manifest-board": {
-      "httpUrl": "http://127.0.0.1:8765/mcp",
-      "headers": { "Authorization": "Bearer ${MANIFEST_BRIDGE_TOKEN}" }
-    }
-  }
-}
-```
-
-Both rely on the client expanding the environment variable; check your
-client's docs. `--read-only` on `token` or `serve` limits callers to the read
-tools.
-
-### Public use with OAuth (ChatGPT, Claude.ai)
-
-ChatGPT and Claude.ai reach a server over the internet and require OAuth. The
-bridge includes a single-owner OAuth 2.1 server: clients register themselves,
-and the sign-in page asks for your passphrase.
-
-```bash
-manifest board bridge passphrase
-manifest board bridge serve --public-url https://board.example.com
-```
-
-The bridge itself speaks plain HTTP on 127.0.0.1. Put something in front of it
-that terminates TLS for `--public-url`, such as a reverse proxy or tunnel you
-already run. Then add the connector in ChatGPT (Settings, Apps, developer mode)
-or Claude.ai (Settings, Connectors) with the URL `https://board.example.com/mcp`.
-
-Built-in safeguards:
-
-- Requests must name this server in `Host`, and any `Origin` must be this
-  server's own (add others with `--allow-origin`).
-- Redirect URIs must be ChatGPT's or Claude.ai's callback, a loopback address,
-  or one you add with `--allow-redirect`.
-- PKCE S256 is required; codes last five minutes and are used up by the first
-  attempt; access tokens last an hour; refresh tokens rotate, and reuse of an
-  old one revokes the grant.
-- Five wrong passphrases lock sign-in for ten minutes. Each sign-in reserves
-  one of the five attempts before its passphrase is checked, so concurrent
-  requests cannot get past the limit, and at most two passphrase checks run
-  at once.
-- Registration is open, as dynamic registration requires, but limited: ten
-  registrations per ten minutes, ten clients never signed in to, fifty
-  clients in all. Further registrations get 429. A client you have signed in
-  through is never removed to make room; one never signed in to is dropped
-  after an hour. A registration flood can delay connecting a new client by
-  up to an hour, but it cannot disconnect one you already use.
-- Tokens, codes and the passphrase are stored only as hashes, in
-  `~/.local/state/manifest/bridge.json` (mode 600).
-- `manifest board bridge revoke --all` drops every token and client.
-
-Client ID metadata documents (CIMD) are not supported; clients must use dynamic
-registration. Hosting the bridge, and whether a workspace plan allows write
-tools, are outside Manifest.
+This path has not been tried in a live chat client yet.
 
 ## Live smoke test
 
@@ -286,14 +213,15 @@ manifest board smoke --apply    # run it with your own token
 
 It builds a throwaway top-level project `Manifest smoke <random>` with its own
 labels (all starting `manifest-smoke`), a temporary ledger and the handoff off,
-checks report, sync, comment commands, hook routing, a card move, a claim race
-between two devices, and the bridge tools, then deletes the project and the
-labels it made. It prints each check and exits non-zero if any failed.
+checks report, sync, comment commands, hook routing, a card move and a claim
+race between two devices, then deletes the project and the labels it made. It
+prints each check and exits non-zero if any failed.
 
 ## Known limits
 
-- Hooks and bridge clients are built from current documentation and tested
-  against documented payloads; none has been run in a live client yet.
+- Hooks are built from current documentation and tested against documented
+  payloads; none has been run in a live client yet. Steering through a chat
+  client's Todoist connector has not been tried live either.
 - Codex, Gemini CLI and Antigravity receive a cancel as context; only Claude
   Code also blocks tool calls.
 - Antigravity has no session-end hook, so its cards stop at Needs you until you

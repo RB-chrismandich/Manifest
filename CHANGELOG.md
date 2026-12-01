@@ -31,9 +31,8 @@
   happen. `schedule install --apply` adds a systemd or launchd sync job that
   never overlaps; `claim`/`release`/`queue` let one device take a handoff;
   `dispatch --run` launches `/review` as a read-only delegate review.
-  `manifest board bridge serve` exposes the board to ChatGPT, Claude.ai and
-  MCP-capable CLIs over Streamable HTTP, with static tokens or a one-owner
-  OAuth 2.1 server, keeping the Todoist token server-side. `manifest board
+  Chat clients such as ChatGPT and Claude.ai steer through Todoist's own
+  connector by commenting on cards; Manifest hosts nothing. `manifest board
   smoke --apply` runs a live check in a throwaway project and deletes it. See
   `docs/BOARD_AGENTS.md` for the compatibility matrix. GTD handoff intake now
   needs `handoff.device` set to the one device that takes new handoffs.

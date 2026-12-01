@@ -6,7 +6,7 @@ ask for a peer review without opening a terminal.
 
 ## What it is, and what it is not
 
-`manifest board` is a local CLI plus a Todoist bridge:
+`manifest board` is a local CLI that keeps a Todoist board in step with your agents:
 
 - **Who can take part**: any local agent or harness that can run the installed
   `manifest` CLI and reach that machine's ledger. Claude Code, Codex, Gemini CLI
@@ -18,10 +18,11 @@ ask for a peer review without opening a terminal.
 - **Handoffs wait to be claimed**: a task handed off with the `agent` label
   becomes an `unassigned` card in Up next until an agent claims it with
   `manifest board claim`.
-- **Chat clients** (ChatGPT, Claude.ai) cannot run the CLI; they use the MCP
-  bridge, `manifest board bridge serve`, which works on Todoist alone.
+- **Chat clients** (ChatGPT, Claude.ai) cannot run the CLI; they read and
+  comment on cards through Todoist's own connector, and Manifest hosts nothing
+  for them.
 
-Hooks, the periodic sync, claims, dispatch, the bridge, the live smoke test and
+Hooks, the periodic sync, claims, dispatch, chat clients, the live smoke test and
 a compatibility matrix per client and operating system are in
 [BOARD_AGENTS.md](BOARD_AGENTS.md).
 

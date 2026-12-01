@@ -229,7 +229,7 @@ def smoke(apply: bool) -> None:
     if not apply:
         click.echo(
             "Would create 'Manifest smoke <random>' and labels starting "
-            f"{PREFIX}, run report/sync/comment/hook/move/claim/bridge checks, "
+            f"{PREFIX}, run report/sync/comment/hook/move/claim checks, "
             "then delete them. Re-run with --apply."
         )
         return

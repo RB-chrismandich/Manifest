@@ -42,7 +42,7 @@ def test_smoke_run_passes_and_leaves_nothing_behind(xdg, fake, monkeypatch):
     result = smoke.run_smoke(token="test-token")
 
     assert result["passed"], result["checks"]
-    assert len(result["checks"]) == 10
+    assert len(result["checks"]) == 8
     assert {p["name"] for p in fake.objects["projects"].values()} == projects_before
     assert {label["name"] for label in fake.objects["labels"].values()} == labels_before
     home = fake.find("projects", name="Home & Family")[0]

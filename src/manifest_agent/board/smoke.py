@@ -4,7 +4,7 @@
 project named ``Manifest smoke <random>``, with its own labels (all starting
 ``manifest-smoke``), its own device ledger in a temporary directory, the GTD
 handoff off and no saved filter. It exercises report, sync, comment commands,
-hook routing, a card move, a claim race, and the bridge's tools, then deletes
+hook routing, a card move and a claim race, then deletes
 the project and every label it created. Nothing outside that project is read
 for changes or written, and the user's real board and ledger are not used.
 """
@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from manifest_agent.board import bridge_tools, remote
+from manifest_agent.board import remote
 from manifest_agent.board.config import load_config
 from manifest_agent.board.structure import load_layout
 from manifest_agent.board.todoist import (
@@ -210,33 +210,12 @@ def _step_claim(run: Run) -> None:
     )
 
 
-def _step_bridge(run: Run) -> None:
-    config, client = load_config(), _client(run)
-    context = bridge_tools.Context(client, config, load_layout(client, config))
-    scopes = frozenset({bridge_tools.READ, bridge_tools.WRITE})
-    listed = bridge_tools.call(lambda: context, config, "list_cards", {}, scopes)
-    run.check("bridge list_cards reads the live board", not listed["isError"])
-    sent = bridge_tools.call(
-        lambda: context,
-        config,
-        "send_directive",
-        {"card": "smoke-1", "action": "steer", "text": "smoke steer"},
-        scopes,
-    )
-    run.check(
-        "bridge send_directive posts on the live card",
-        not sent["isError"],
-        str(sent)[-200:],
-    )
-
-
 STEPS: tuple[Callable[[Run], None], ...] = (
     _step_setup,
     _step_commands,
     _step_hooks,
     _step_move,
     _step_claim,
-    _step_bridge,
 )
 
 
