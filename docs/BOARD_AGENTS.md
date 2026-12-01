@@ -169,8 +169,10 @@ Commands in comments (`/cancel`, `/pause`, `/archive`, `/move-on`, `/retry`,
 `/review`) count only from the account that owns the Todoist token, or from the
 user ids listed in `control.authorized_users`. From anyone else the comment
 arrives as plain steering text marked unauthorized, and Manifest replies on the
-card saying so. Todoist records no author for card drags, so keep the board
-projects unshared.
+card saying so. The same accounts are the only ones whose `[manifest] claim`,
+`release` and `handoff` notes count: the prefix is public, so a note from any
+other account is ignored. Todoist records no author for card drags, so keep the
+board projects unshared.
 
 When a command is received, Manifest posts one receipt comment saying what will
 actually happen (`control.receipts: false` turns these off). A `/review` receipt

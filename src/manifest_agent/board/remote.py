@@ -280,10 +280,27 @@ def _parse(content: str, marker: str) -> tuple[str, dict[str, str]] | None:
     return words[0], {key: unquote(value) for key, value in pairs}
 
 
-def winner(comments: list[dict], marker: str) -> dict[str, str] | None:
+def protocol_authors(client: TodoistClient, config: BoardConfig) -> frozenset[str]:
+    """Accounts whose marked comments count as Manifest's own (claims, handoffs).
+
+    The marker is plain text anyone can type, so a claim, release, or handoff
+    note counts only from the token's own account or an authorized user.
+    """
+    own = str(client.current_user()["id"])
+    return frozenset({own, *config.control.authorized_users})
+
+
+def from_authors(comments: list[dict], authors: frozenset[str]) -> list[dict]:
+    """The comments posted by one of these accounts, in their original order."""
+    return [c for c in comments if str(c.get("posted_uid") or "") in authors]
+
+
+def winner(
+    comments: list[dict], marker: str, authors: frozenset[str]
+) -> dict[str, str] | None:
     """The claim that holds the card: earliest after the latest release."""
     ordered = sorted(
-        enumerate(comments),
+        enumerate(from_authors(comments, authors)),
         key=lambda pair: (str(pair[1].get("posted_at") or ""), pair[0]),
     )
     holder = None
@@ -302,11 +319,13 @@ def winner(comments: list[dict], marker: str) -> dict[str, str] | None:
 def open_work(client: TodoistClient, config: BoardConfig, layout: Layout) -> list[Card]:
     """Unassigned cards in Up next that no one holds a claim on."""
     found = []
+    authors: frozenset[str] | None = None
     for card in list_cards(client, config, layout):
         if card.step != Step.QUEUED.value or card.harness != UNASSIGNED:
             continue
+        authors = authors or protocol_authors(client, config)
         comments = client.list_objects("comments", {"task_id": card.task_id})
-        if winner(comments, config.bot_marker) is None:
+        if winner(comments, config.bot_marker, authors) is None:
             found.append(card)
     return found
 
@@ -331,5 +350,5 @@ def claim(
     text = claim_text(config.bot_marker, config.device, harness, session, nonce)
     post_comment(client, layout, card.task_id, text)
     comments = client.list_objects("comments", {"task_id": card.task_id})
-    held = winner(comments, config.bot_marker) or {}
+    held = winner(comments, config.bot_marker, protocol_authors(client, config)) or {}
     return held.get("nonce") == nonce, held

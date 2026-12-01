@@ -29,6 +29,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from manifest_agent.board import remote
 from manifest_agent.board.config import BoardConfig
 from manifest_agent.board.ledger import LedgerState
 from manifest_agent.board.model import Step
@@ -36,6 +37,7 @@ from manifest_agent.board.remote import Card
 from manifest_agent.board.structure import Layout, ensure_labels
 from manifest_agent.board.sync import BoardSync, SyncReport, no_checkpoint
 from manifest_agent.board.todoist import TodoistClient
+from manifest_agent.board.view import known_authors
 
 ITEM_PREFIX = "gtd-"
 # Two devices that both take new handoffs can each queue a card for the same
@@ -66,6 +68,10 @@ class GtdHandoff:
         # reads the board afresh on every intake and reconcile.
         self._shared = engine is not None
         self.engine = engine or BoardSync(client, config, layout)
+
+    def _record(self, task_id: str) -> tuple[str, list[str]]:
+        authors = known_authors(self.engine)
+        return handoff_record(self.client, self.config, task_id, authors)
 
     @property
     def enabled(self) -> bool:
@@ -126,7 +132,7 @@ class GtdHandoff:
         for task in self._unlinked(state):
             if waiting and waiting in (task.get("labels") or []):
                 continue  # held by someone else, or a handoff to hand back
-            if handoff_record(self.client, self.config, str(task["id"]))[0] == "open":
+            if self._record(str(task["id"]))[0] == "open":
                 continue  # its card closed; reconcile hands it back
             candidates.append(task)
         if not candidates:
@@ -179,7 +185,7 @@ class GtdHandoff:
         for ref, card in self._gtd_cards().items():
             self._settle(card, ref, report)
         for task in self._unlinked(state):
-            record, added = handoff_record(self.client, self.config, str(task["id"]))
+            record, added = self._record(str(task["id"]))
             labels = set(task.get("labels") or [])
             if record == "open" or (record == "returned" and labels & set(added)):
                 self._hand_back(task, added, record == "open")
@@ -210,7 +216,7 @@ class GtdHandoff:
         waiting = self.config.handoff.waiting_label
         labels = [str(label) for label in task.get("labels") or []]
         missing = bool(waiting) and waiting not in labels
-        if missing and handoff_record(self.client, self.config, ref)[0] != "open":
+        if missing and self._record(ref)[0] != "open":
             self._note(ref, f"{card.item_id} is on the agent board", [waiting])
         if missing or self.config.scan.suggest_label in labels:
             self._label(task, [waiting] if waiting else [])
@@ -229,12 +235,17 @@ class GtdHandoff:
 
 
 def handoff_record(
-    client: TodoistClient, config: BoardConfig, task_id: str
+    client: TodoistClient, config: BoardConfig, task_id: str, authors: frozenset[str]
 ) -> tuple[str, list[str]]:
-    """The latest handoff comment on the task: ("open"|"returned"|"", labels)."""
+    """The latest handoff note on the task: ("open"|"returned"|"", labels).
+
+    Only notes from ``authors`` count: anyone sharing the project could type
+    the marker.
+    """
     prefix = f"{config.bot_marker} handoff"
+    found = client.list_objects("comments", {"task_id": task_id})
     comments = sorted(
-        enumerate(client.list_objects("comments", {"task_id": task_id})),
+        enumerate(remote.from_authors(found, authors)),
         key=lambda pair: (str(pair[1].get("posted_at") or ""), pair[0]),
     )
     state, labels = "", []

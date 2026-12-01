@@ -133,7 +133,8 @@ def release(item_id: str) -> None:
         client, layout = _client_and_layout(config)
         card = remote.find_card(client, config, layout, item_id)
         comments = client.list_objects("comments", {"task_id": card.task_id})
-        held = remote.winner(comments, config.bot_marker)
+        authors = remote.protocol_authors(client, config)
+        held = remote.winner(comments, config.bot_marker, authors)
         if held and held.get("device") != config.device:
             who = f"{held.get('harness', '?')} on {held.get('device', '?')}"
             raise remote.RemoteScopeError(

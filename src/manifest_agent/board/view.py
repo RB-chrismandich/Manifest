@@ -33,6 +33,7 @@ class BoardView:
         # only right after pull, and archive_done only right after pull/push.
         self._snapshot: dict[str, dict] | None = None
         self._authors: frozenset[str] | None = None  # read on first command
+        self._protocol: frozenset[str] | None = None  # see known_authors
         self._comments: dict[str, list[dict]] = {}  # task id -> its comments
 
     # -- reading the board -----------------------------------------------------
@@ -90,7 +91,8 @@ class BoardView:
 
     def held_elsewhere(self, card: Card) -> bool:
         """Another device holds a claim on the card."""
-        held = remote.winner(self.comments(card.task_id), self.config.bot_marker)
+        comments = self.comments(card.task_id)
+        held = remote.winner(comments, self.config.bot_marker, known_authors(self))
         return held is not None and held.get("device") != self.config.device
 
     def _mine(self, state: LedgerState, card: Card) -> bool:
@@ -165,6 +167,13 @@ class BoardView:
             "comments", {"task_id": task_id, "content": body}
         )
         return str(created["id"])
+
+
+def known_authors(view: BoardView) -> frozenset[str]:
+    """Who may post claims and handoff notes; read once per view."""
+    if view._protocol is None:
+        view._protocol = remote.protocol_authors(view.client, view.config)
+    return view._protocol
 
 
 def user_task_open(client: TodoistClient, card: Card) -> bool:

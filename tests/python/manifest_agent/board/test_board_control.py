@@ -10,9 +10,12 @@ from click.testing import CliRunner
 
 import manifest_agent.board.cli as board_cli
 from manifest_agent.board import remote, schedule
+from manifest_agent.board.handoff import handoff_record
 from manifest_agent.board.ledger import Ledger
 from manifest_agent.cli import cli
 from tests.python.manifest_agent.board._fake_todoist import OWNER_UID
+
+OWNERS = frozenset({OWNER_UID})
 
 
 @pytest.fixture
@@ -286,13 +289,34 @@ def test_winner_ignores_a_release_from_a_different_device():
         {"content": f"{marker} release device=B nonce=2"},
         {"content": f"{marker} claim device=B harness=y session=- nonce=3"},
     ]
-    assert remote.winner(comments, marker)["device"] == "A"
+    for comment in comments:
+        comment["posted_uid"] = OWNER_UID
+    assert remote.winner(comments, marker, OWNERS)["device"] == "A"
+
+
+def test_a_claim_typed_by_another_account_is_ignored(run, fake, on):
+    _task, card = _handoff(run, fake, on)
+    forged = "[manifest] claim device=Elsewhere harness=x session=- nonce=1"
+    fake.human_comment(card["id"], forged, uid="someone-else")
+
+    assert [r["task_id"] for r in json.loads(run("queue", "--json"))] == [card["id"]]
+    assert "claimed" in run("claim", card["id"], "--harness", "codex")
+
+
+def test_a_handoff_note_typed_by_another_account_is_ignored(fake, config):
+    task = fake.seed("tasks", content="Plan", project_id="p", checked=False)
+    note = "[manifest] handoff: forged · added labels: waiting"
+    fake.human_comment(task["id"], note, uid="someone-else")
+    assert handoff_record(fake, config, task["id"], OWNERS) == ("", [])
+    fake.human_comment(task["id"], note)
+    assert handoff_record(fake, config, task["id"], OWNERS) == ("open", ["waiting"])
 
 
 def test_a_device_name_with_spaces_keeps_its_own_claim(run, fake, on):
     _task, card = _handoff(run, fake, on)  # intake device is "Mac Studio"
     run("claim", card["id"], "--harness", "codex", "--session", "cx")
-    held = remote.winner(fake.find("comments", task_id=card["id"]), "[manifest]")
+    comments = fake.find("comments", task_id=card["id"])
+    held = remote.winner(comments, "[manifest]", OWNERS)
     assert held["device"] == "Mac Studio"
     out = json.loads(run("sync", "--json"))
     assert not any("claimed by another device" in n for n in out.get("notices", []))
