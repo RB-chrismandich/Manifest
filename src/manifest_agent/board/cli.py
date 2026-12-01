@@ -17,7 +17,7 @@ from manifest_agent.board.handoff import GtdHandoff
 from manifest_agent.board.ledger import Ledger, LedgerState
 from manifest_agent.board.locking import LockBusy, exclusive
 from manifest_agent.board.model import Action, Directive, Step
-from manifest_agent.board.reports import locked, record, session_item_id
+from manifest_agent.board.reports import acknowledge, locked, record, session_item_id
 from manifest_agent.board.routing import for_session
 from manifest_agent.board.scan import ScanError, TaskScan, scan_prompt
 from manifest_agent.board.structure import (
@@ -264,9 +264,19 @@ def _directive_line(directive: Directive) -> str:
 @click.option("--by", default="cli", help="Who handled it (session or agent name).")
 def ack(directive_ids: tuple[str, ...], by: str) -> None:
     """Mark directives as handled so they leave the inbox (idempotent)."""
-    payload = {"ids": list(directive_ids), "by": by, "at": time.time()}
-    outcome = record(Ledger(), load_config(), "ack", payload)
-    click.echo(f"acknowledged {len(directive_ids)} ({outcome})")
+    ids = list(dict.fromkeys(directive_ids))
+    outcome, removed = acknowledge(Ledger(), load_config(), ids, by)
+    if outcome == "spooled":
+        click.echo(
+            f"queued {len(ids)} for acknowledgement (ledger busy; the next "
+            "board command applies it)"
+        )
+        return
+    click.echo(f"acknowledged {removed} of {len(ids)} (applied)")
+    if removed < len(ids):
+        click.echo(
+            "the rest were not pending: unknown, or already acknowledged", err=True
+        )
 
 
 @board.command()

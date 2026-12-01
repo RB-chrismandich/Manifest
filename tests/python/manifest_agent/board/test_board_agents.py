@@ -269,3 +269,43 @@ def test_stdin_bound_is_enforced(run, monkeypatch):
         lambda *_: (_ for _ in ()).throw(ValueError("too big")),
     )
     assert run("hook", "codex", "Stop", stdin=io.StringIO("{}").read()) == "{}"
+
+
+def test_a_shared_session_id_reaches_only_the_owning_harness(xdg):
+    from manifest_agent.board.routing import for_session, stop_directive
+
+    _hook("claude-code", "SessionStart", {"session_id": "same"})
+    _hook("codex", "SessionStart", {"session_id": "same"})
+    _queue(session_item_id("claude-code", "Mac Studio", "same"), Action.PAUSE)
+    state = Ledger().read()
+
+    assert stop_directive(state, "codex", "same") is None
+    assert stop_directive(state, "claude-code", "same").directive_id == "d1"
+    assert _hook("codex", "UserPromptSubmit", {"session_id": "same"}) is None
+    reply = _hook("claude-code", "UserPromptSubmit", {"session_id": "same"})
+    assert "d1" in reply["hookSpecificOutput"]["additionalContext"]
+    # the CLI can still look a session up by id alone
+    assert [d.directive_id for d in for_session(state, None, "same")] == ["d1"]
+
+
+def test_ack_counts_only_what_it_removed(run):
+    _queue("x", did="d1")
+    _queue("x", did="d2")
+
+    assert run("ack", "d1", "d1", "nope") == "acknowledged 1 of 2 (applied)\n"
+    assert run("ack", "d1") == "acknowledged 0 of 1 (applied)\n"
+    assert run("ack", "d2") == "acknowledged 1 of 1 (applied)\n"
+    assert Ledger().read().inbox == []
+
+
+def test_ack_while_the_ledger_is_busy_is_queued_not_confirmed(run):
+    _queue("x", did="d1")
+    ledger = Ledger()
+    with exclusive(ledger.path.with_suffix(".lock")):
+        out = run("ack", "d1", "d1")
+    assert out.startswith("queued 1 for acknowledgement")
+    assert "acknowledged" not in out.split("(")[0]
+    assert [d.directive_id for d in ledger.read().inbox] == ["d1"]
+    with locked(ledger, load_config()) as state:
+        assert state.inbox == []
+    assert spool_for(ledger).pending() == []

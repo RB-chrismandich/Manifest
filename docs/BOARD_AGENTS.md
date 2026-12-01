@@ -117,7 +117,9 @@ manifest board ack comment:1234 --by "$SESSION"
 - **Identity**: an item is either `--item <stable id>` or derived from
   `--session` and `--harness` with this device. Device and harness are on the
   card's footer and labels.
-- **Delivery**: a directive goes to the session named on the card's footer. A
+- **Delivery**: a directive goes to the session named on the card's footer,
+  in the harness named there; two harnesses that happen to share a session id
+  never get each other's directives. A
   `/review <harness>` goes to the first session of that harness to reserve it:
   choosing and reserving happen in one ledger transaction, so two sessions
   never both get it. While the ledger is busy, a hook still shows the
@@ -126,7 +128,11 @@ manifest board ack comment:1234 --by "$SESSION"
 - **Redelivery**: an unacknowledged directive is shown again when its session
   starts again, and again after 30 minutes. An unclaimed `/review` goes to
   another session of that harness after 30 minutes.
-- **Ack**: `ack` is idempotent and logged with who acknowledged it. Acks are
+- **Ack**: `ack` is idempotent and logged with who acknowledged it. It prints
+  how many pending directives it actually removed (`acknowledged 1 of 2`);
+  unknown, already handled and repeated ids count for nothing. When the ledger
+  is busy it prints `queued ... for acknowledgement` instead, and nothing is
+  confirmed until the next board command applies it. Acks are
   kept while the card is on the board; once the card leaves, its comments can
   no longer come back, so the acks are dropped.
 - **Offline**: `report` and `ack` never touch the network. If the ledger is

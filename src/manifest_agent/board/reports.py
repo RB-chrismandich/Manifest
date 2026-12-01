@@ -128,6 +128,29 @@ def locked(
     Spool.discard([path for path, _entry in entries])
 
 
+def acknowledge(
+    ledger: Ledger,
+    config: BoardConfig,
+    ids: list[str],
+    by: str,
+    timeout: float = HOOK_LOCK_SECONDS,
+) -> tuple[str, int]:
+    """Acknowledge ``ids`` now, or spool them if the ledger stays busy.
+
+    Returns ``("applied", n)`` with the number of pending directives actually
+    removed (unknown, already handled and repeated ids count for nothing), or
+    ``("spooled", 0)``: nothing is confirmed until the next writer applies it.
+    """
+    payload = {"ids": list(dict.fromkeys(ids)), "by": by, "at": time.time()}
+    try:
+        with locked(ledger, config, timeout) as state:
+            removed = apply_ack(state, payload)
+    except LockBusy:
+        spool_for(ledger).put("ack", payload)
+        return "spooled", 0
+    return "applied", removed
+
+
 def record(
     ledger: Ledger,
     config: BoardConfig,

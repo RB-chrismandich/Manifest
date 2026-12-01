@@ -61,15 +61,21 @@ def owner_of(state: LedgerState, directive: Directive) -> Owner | None:
 def _addressed(owner: Owner | None, harness: str | None, session: str | None) -> bool:
     if owner is None:
         return False
-    if owner.session is not None:
-        return session == owner.session
+    if owner.session is not None:  # the owning session of the owning harness
+        same_harness = harness is None or harness == owner.harness
+        return session == owner.session and same_harness
     return harness is not None and harness == owner.harness
 
 
 def for_session(
     state: LedgerState, harness: str | None, session: str | None
 ) -> list[Directive]:
-    """Every pending directive addressed to this session (or its harness)."""
+    """Every pending directive addressed to this session (or its harness).
+
+    A session id is only unique within its harness, so when both are given
+    both must match. ``harness=None`` looks a session up by id alone (the
+    CLI's ``inbox --session``).
+    """
     return [d for d in state.inbox if _addressed(owner_of(state, d), harness, session)]
 
 
