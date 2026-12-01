@@ -44,4 +44,3 @@ RULE_FILE="$REPO_ROOT/configs/cursor/rules/orchestration.mdc"
     grep -qF '### Security Review Rule' "$RULE_FILE"
     grep -qF 'Keywords and complexity metrics alone' "$RULE_FILE"
 }
-

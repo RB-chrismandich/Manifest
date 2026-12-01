@@ -79,7 +79,7 @@ delivery path today: its single `global_rules.md` file is owned by the
 adapter's owned-file ownership model. The `/token-conserve` fallback that
 covered that gap was retired on 2026-12-01.
 
-`token-benchmark` is a repo-local maintainer skill in `.claude/skills/`; it is
+`token-benchmark` is a repo-local maintainer skill in `.claude/skills`; it is
 not shipped in any bundle.
 
 ---
