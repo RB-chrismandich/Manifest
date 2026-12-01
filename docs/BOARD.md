@@ -6,24 +6,24 @@ ask for a peer review without opening a terminal.
 
 ## What it is, and what it is not
 
-`manifest board` is a local CLI plus a Todoist bridge. It does not plug into
-every agent app by itself:
+`manifest board` is a local CLI plus a Todoist bridge:
 
 - **Who can take part**: any local agent or harness that can run the installed
-  `manifest` CLI on a machine and reach that machine's ledger. Agents opt in by
-  calling `report`, `inbox`, `ack` and `comment`; delegate jobs are imported.
-- **Directives are queued, not executed**: `/cancel`, `/review codex` and the
-  rest land in the owning agent's inbox. `/review codex` does not launch Codex;
-  a Codex session has to read its inbox (`--harness codex`).
-- **Handoffs are not dispatched**: a task handed off with the `agent` label
-  becomes an `unassigned` card in Up next. Nothing starts a worker on it until
-  an agent or harness you run picks it up.
-- **Not included yet**: hooks that call `report` and read the inbox from inside
-  each harness, a timer for `sync` or the daily scan, and native execution of
-  directives.
-- **Web and chat clients** (ChatGPT, Claude on the web) cannot run the CLI;
-  they need a reachable integration, such as an MCP service wrapping this
-  board, which this does not add.
+  `manifest` CLI and reach that machine's ledger. Claude Code, Codex, Gemini CLI
+  and Antigravity can report automatically through their own hooks; others call
+  `report`, `inbox` and `ack`. Delegate jobs are imported.
+- **Directives are delivered, not executed**: `/cancel`, `/review codex` and the
+  rest reach the owning session, through its hooks or its inbox. `/review`
+  launches a reviewer only if you run `manifest board dispatch --run`.
+- **Handoffs wait to be claimed**: a task handed off with the `agent` label
+  becomes an `unassigned` card in Up next until an agent claims it with
+  `manifest board claim`.
+- **Chat clients** (ChatGPT, Claude.ai) cannot run the CLI; they use the MCP
+  bridge, `manifest board bridge serve`, which works on Todoist alone.
+
+Hooks, the periodic sync, claims, dispatch, the bridge, the live smoke test and
+a compatibility matrix per client and operating system are in
+[BOARD_AGENTS.md](BOARD_AGENTS.md).
 
 ## Layout in Todoist
 
@@ -100,8 +100,8 @@ manifest board sync --dry-run   # read Todoist, list every write, change nothing
 manifest board sync             # push items, pull feedback
 ```
 
-Each machine runs its own `sync` (for example every two minutes from a
-launchd/systemd timer). Todoist is the shared view across machines; each device
+Each machine runs its own `sync`; `manifest board schedule install --apply`
+sets up a systemd user timer or launchd agent for it. Todoist is the shared view across machines; each device
 only pushes and pulls the cards it created, so feedback reaches the machine
 whose agent owns the card.
 

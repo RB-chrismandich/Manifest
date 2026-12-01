@@ -215,7 +215,34 @@ def schedule_cmd(
     click.echo(json.dumps({"action": action, "system": target.system}))
 
 
+@click.command("smoke")
+@click.option("--apply", is_flag=True, help="Run it for real against Todoist.")
+def smoke(apply: bool) -> None:
+    """Live end-to-end check in a throwaway Todoist project, then delete it.
+
+    Uses a new top-level project and labels that all start with
+    manifest-smoke, a temporary ledger, and no GTD handoff. Your own
+    projects and the real board are not touched.
+    """
+    from manifest_agent.board.smoke import PREFIX, run_smoke
+
+    if not apply:
+        click.echo(
+            "Would create 'Manifest smoke <random>' and labels starting "
+            f"{PREFIX}, run report/sync/comment/hook/move/claim/bridge checks, "
+            "then delete them. Re-run with --apply."
+        )
+        return
+    try:
+        result = run_smoke()
+    except _cli()._FAILURES as error:
+        raise click.ClickException(str(error)) from error
+    click.echo(json.dumps(result, indent=2))
+    if not result["passed"]:
+        raise SystemExit(1)
+
+
 def register(group: click.Group) -> None:
-    for command in (hook, hooks, claim, release, queue, dispatch):
+    for command in (hook, hooks, claim, release, queue, dispatch, smoke):
         group.add_command(command)
     group.add_command(schedule_cmd, "schedule")

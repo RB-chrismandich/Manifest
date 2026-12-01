@@ -22,6 +22,20 @@
   remote write so a failed run never duplicates cards or strands a handoff.
   Setup and sync have plan/dry-run modes; outside the board root only
   handed-off and suggested tasks are read or changed. See `docs/BOARD.md`.
+  Agents connect through `manifest board hook <client> <event>` for Claude
+  Code, Codex, Gemini CLI and Antigravity (`hooks show` prints each config;
+  OMP gets an unverified extension template), with one session id per card,
+  directives routed to the owning session, redelivery, a spool for busy
+  ledgers, and logged acks. Comment commands count only from the token's owner
+  or `control.authorized_users`, and Manifest posts a receipt saying what will
+  happen. `schedule install --apply` adds a systemd or launchd sync job that
+  never overlaps; `claim`/`release`/`queue` let one device take a handoff;
+  `dispatch --run` launches `/review` as a read-only delegate review.
+  `manifest board bridge serve` exposes the board to ChatGPT, Claude.ai and
+  MCP-capable CLIs over Streamable HTTP, with static tokens or a one-owner
+  OAuth 2.1 server, keeping the Todoist token server-side. `manifest board
+  smoke --apply` runs a live check in a throwaway project and deletes it. See
+  `docs/BOARD_AGENTS.md` for the compatibility matrix.
 
 - Make harness removal complete and durable. Cursor now records ownership of
   the canonical `manifest` marketplace and the `manifest-<name>` MCP entries it
