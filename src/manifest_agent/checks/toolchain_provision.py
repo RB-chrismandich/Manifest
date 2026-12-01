@@ -12,6 +12,8 @@ provision` invocations cannot interleave a torn `manifest.json`.
 from __future__ import annotations
 
 import hashlib
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Mapping
@@ -110,6 +112,23 @@ class _RejectRedirects(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(request, fp, code, msg, headers, newurl)
 
 
+_TRANSIENT_DOWNLOAD_CODES = frozenset({502, 503, 504, 618})
+_DOWNLOAD_RETRY_ATTEMPTS = 3
+
+
+def _transient_download_error(error: urllib.error.HTTPError) -> bool:
+    if error.code in _TRANSIENT_DOWNLOAD_CODES:
+        return True
+    reason = str(error.reason).lower()
+    return error.code in {401, 403} and "jwt" in reason
+
+
+def _open_https(url: str) -> bytes:
+    opener = urllib.request.build_opener(_RejectRedirects)
+    with opener.open(url, timeout=60) as response:
+        return response.read()
+
+
 def default_fetcher(url: str) -> bytes:  # pragma: no cover - exercised only live
     """Fetch a direct reviewed HTTPS artifact or a regular local test file."""
     parsed = urllib.parse.urlsplit(url)
@@ -120,9 +139,22 @@ def default_fetcher(url: str) -> bytes:  # pragma: no cover - exercised only liv
         return path.read_bytes()
     if not _safe_artifact_url(url) or parsed.scheme != "https":
         raise ValueError(f"unsafe toolchain download URL: {url}")
-    opener = urllib.request.build_opener(_RejectRedirects)
-    with opener.open(url, timeout=60) as response:
-        return response.read()
+    delay = 0.5
+    last_error: BaseException | None = None
+    for attempt in range(_DOWNLOAD_RETRY_ATTEMPTS):
+        try:
+            return _open_https(url)
+        except urllib.error.HTTPError as error:
+            last_error = error
+            if attempt + 1 < _DOWNLOAD_RETRY_ATTEMPTS and _transient_download_error(
+                error
+            ):
+                time.sleep(delay)
+                delay = min(delay * 2, 4.0)
+                continue
+            raise
+    assert last_error is not None
+    raise last_error
 
 
 def _provision_env_entry(
