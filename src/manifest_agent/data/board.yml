@@ -85,6 +85,25 @@ scan:
   rescan_days: 30
   max_tasks: 40
 
+# Who may control agents by comment. /cancel, /pause, /archive, /move-on and
+# /review from anyone else arrive as plain steering text, marked unauthorized.
+# Card drags carry no author in Todoist, so keep the board projects unshared.
+control:
+  # Todoist user ids. Empty: only the account that owns the API token.
+  authorized_users: []
+  # Reply on the card with a "[manifest]" note saying what a command did.
+  receipts: true
+
+# What this device may launch for board feedback.
+dispatch:
+  # Path to manifest-delegate's scripts/delegate.py on this device. When set,
+  # `manifest board dispatch --run` starts each /review as a read-only
+  # delegate review in the session's working directory. Empty: a /review is
+  # only queued for the named harness, and nothing is launched.
+  delegate: ""
+  # Minutes between runs of the periodic sync (`manifest board schedule`).
+  sync_interval_minutes: 10
+
 # Comments posted by Manifest start with this marker; pull ignores them so an
 # agent never steers itself. Human comments are everything else.
 bot_marker: "[manifest]"

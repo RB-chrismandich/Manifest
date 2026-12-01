@@ -39,3 +39,6 @@ class DryRunClient:
     def set_task_completed(self, task_id: str, completed: bool) -> None:
         verb = "complete" if completed else "reopen"
         self.writes.append(f"{verb} task {task_id}")
+
+    def current_user(self) -> dict[str, Any]:
+        return self._inner.current_user()

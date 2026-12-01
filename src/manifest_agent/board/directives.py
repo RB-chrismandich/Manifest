@@ -40,11 +40,28 @@ def is_bot_comment(content: str, marker: str) -> bool:
     return content.lstrip().startswith(marker)
 
 
-def from_comment(item_id: str, comment: dict, now: float | None = None) -> Directive:
-    """Parse one human comment into a directive for ``item_id``."""
+def command_of(content: str) -> Action | None:
+    """The control command a comment starts with, if any."""
+    head = content.strip().partition(" ")[0]
+    return _COMMANDS.get(head.lstrip("/").lower()) if head else None
+
+
+def from_comment(
+    item_id: str, comment: dict, now: float | None = None, authorized: bool = True
+) -> Directive:
+    """Parse one human comment into a directive for ``item_id``.
+
+    A command from an author who may not control agents is delivered as
+    plain steering text, marked ``unauthorized`` with the command it asked for.
+    """
     content = str(comment.get("content", "")).strip()
-    head, _, rest = content.partition(" ")
-    action = _COMMANDS.get(head.lstrip("/").lower()) if head else None
+    rest = content.partition(" ")[2]
+    action = command_of(content)
+    meta = {"comment_id": str(comment["id"]), "posted_at": comment.get("posted_at")}
+    if action is not None and not authorized:
+        meta.update(unauthorized=True, asked=action.value)
+        action = None
+        rest = content
     target = None
     text = content
     if action is Action.PEER_REVIEW:
@@ -61,7 +78,7 @@ def from_comment(item_id: str, comment: dict, now: float | None = None) -> Direc
         origin="comment",
         target_harness=target,
         received_at=now if now is not None else time.time(),
-        meta={"comment_id": str(comment["id"]), "posted_at": comment.get("posted_at")},
+        meta=meta,
     )
 
 

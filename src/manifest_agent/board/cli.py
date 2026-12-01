@@ -9,11 +9,15 @@ from typing import Any
 
 import click
 
+from manifest_agent.board.actions import post_receipts
 from manifest_agent.board.config import BoardConfig, load_config
 from manifest_agent.board.dryrun import DryRunClient
 from manifest_agent.board.handoff import GtdHandoff
 from manifest_agent.board.ledger import Ledger, LedgerState
-from manifest_agent.board.model import Action, Directive, Step, WorkItem
+from manifest_agent.board.locking import LockBusy, exclusive
+from manifest_agent.board.model import Action, Directive, Step
+from manifest_agent.board.reports import locked, record, session_item_id
+from manifest_agent.board.routing import for_session
 from manifest_agent.board.scan import ScanError, TaskScan, mark_scanned, scan_prompt
 from manifest_agent.board.sources import import_delegate_jobs
 from manifest_agent.board.structure import (
@@ -88,69 +92,72 @@ def setup(apply: bool, as_json: bool) -> None:
 
 
 @board.command()
-@click.option("--item", "item_id", required=True, help="Stable id for this work.")
+@click.option("--item", "item_id", help="Stable id (default: one per --session).")
 @click.option("--title", help="Card title (required the first time).")
 @click.option(
     "--workstream",
     help="Workstream key from board.yml (dev, admin, research, family, ...).",
 )
 @click.option("--harness", help="claude-code, omp, codex, cursor, ...")
+@click.option("--session", help="The harness's own session id.")
 @click.option("--step", type=click.Choice([step.value for step in Step]), default=None)
 @click.option("--summary", help="One or two lines on where the work stands.")
 @click.option("--device", help="Defaults to board.yml device or the hostname.")
 @click.option("--url", help="Link to the PR, doc, or session.")
-def report(item_id: str, **fields: Any) -> None:
-    """Record an agent's current state locally (no network; sync pushes it)."""
+def report(item_id: str | None, **fields: Any) -> None:
+    """Record an agent's current state locally (no network; sync pushes it).
+
+    If the ledger is busy for more than a moment the report is spooled and
+    applied by the next ledger writer, so a report is never lost.
+    """
     config = load_config()
-    with Ledger().transaction() as state:
-        try:
-            item = _merge_report(state, config, item_id, fields)
-        except ValueError as error:
-            raise click.ClickException(str(error)) from error
-        state.items[item_id] = item
-    click.echo(f"{item_id}: {item.step.value}")
-
-
-def _merge_report(
-    state: LedgerState, config: BoardConfig, item_id: str, fields: dict
-) -> WorkItem:
-    prior = state.items.get(item_id)
-    base = (
-        prior.to_dict()
-        if prior
-        else {
-            "item_id": item_id,
-            "workstream": config.default_workstream,
-            "device": config.device,
-            "harness": "unknown",
-            "step": Step.QUEUED.value,
-        }
-    )
-    updates = {key: value for key, value in fields.items() if value is not None}
-    merged = {**base, **updates}
-    if not merged.get("title"):
-        raise ValueError(f"{item_id}: --title is required for a new item")
-    config.workstream(merged["workstream"])
-    return WorkItem.from_dict(merged)
+    if not item_id:
+        if not (fields.get("session") and fields.get("harness")):
+            raise click.ClickException("give --item, or --session with --harness")
+        item_id = session_item_id(
+            fields["harness"], fields.get("device") or config.device, fields["session"]
+        )
+    try:
+        outcome = record(
+            Ledger(), config, "report", {"item_id": item_id, "fields": fields}
+        )
+    except ValueError as error:
+        raise click.ClickException(str(error)) from error
+    click.echo(f"{item_id}: {fields.get('step') or 'recorded'} ({outcome})")
 
 
 @board.command()
 @click.option("--dry-run", is_flag=True, help="Read Todoist, write nothing.")
 @click.option("--no-delegate", is_flag=True, help="Skip delegate job import.")
+@click.option(
+    "--if-idle", is_flag=True, help="Exit at once if another sync is running."
+)
+@click.option("--quiet", is_flag=True, help="Print nothing unless something failed.")
 @click.option("--json", "as_json", is_flag=True)
-def sync(dry_run: bool, no_delegate: bool, as_json: bool) -> None:
-    """Push local items to Todoist, then pull moves, completions, and comments."""
+def sync(
+    dry_run: bool, no_delegate: bool, if_idle: bool, quiet: bool, as_json: bool
+) -> None:
+    """Pull moves, completions, and comments, then push local items to Todoist."""
     config = load_config()
     ledger = Ledger()
     try:
         if dry_run:
             report_, writes = _dry_sync(ledger.read(), config, no_delegate)
         else:
-            with ledger.transaction() as state:
+            with (
+                exclusive(ledger.path.with_name("sync.lock"), 0 if if_idle else None),
+                locked(ledger, config) as state,
+            ):
                 save = lambda: ledger.save(state)  # noqa: E731
                 report_, writes = _sync(state, config, no_delegate, save), []
+    except LockBusy:
+        if not quiet:
+            click.echo("another board sync is running; skipped")
+        return
     except _FAILURES as error:
         raise click.ClickException(str(error)) from error
+    if quiet:
+        return
     lines = [
         f"created {len(report_.created)}, moved {len(report_.moved)}, "
         f"updated {len(report_.updated)}, archived {len(report_.archived)}, "
@@ -202,6 +209,7 @@ def _run(
     handoff = GtdHandoff(client, config, layout, checkpoint)
     report_ = handoff.intake(state)
     engine.pull(state, report_)
+    post_receipts(engine, state, report_)
     engine.push(state, report_)
     engine.archive_done(state, report_)
     return handoff.reconcile(state, report_)
@@ -213,11 +221,18 @@ def _run(
     "--harness",
     help="Directives for items on this harness, plus peer reviews asked of it.",
 )
+@click.option("--session", help="Only directives routed to this session.")
 @click.option("--json", "as_json", is_flag=True)
-def inbox(item_id: str | None, harness: str | None, as_json: bool) -> None:
+def inbox(
+    item_id: str | None, harness: str | None, session: str | None, as_json: bool
+) -> None:
     """List feedback from Todoist that agents have not acknowledged yet."""
     state = Ledger().read()
-    pending = [d for d in state.inbox if _matches(state, d, item_id, harness)]
+    if session:
+        pending = for_session(state, harness, session)
+    else:
+        pending = [d for d in state.inbox if _matches(state, d, item_id, harness)]
+    pending = [d for d in pending if not item_id or d.item_id == item_id]
     lines = [_directive_line(d) for d in pending] or ["inbox empty"]
     _emit([d.to_dict() for d in pending], as_json, lines)
 
@@ -248,11 +263,12 @@ def _directive_line(directive: Directive) -> str:
 
 @board.command()
 @click.argument("directive_ids", nargs=-1, required=True)
-def ack(directive_ids: tuple[str, ...]) -> None:
-    """Mark directives as handled so they leave the inbox."""
-    with Ledger().transaction() as state:
-        removed = state.ack(set(directive_ids))
-    click.echo(f"acknowledged {removed}")
+@click.option("--by", default="cli", help="Who handled it (session or agent name).")
+def ack(directive_ids: tuple[str, ...], by: str) -> None:
+    """Mark directives as handled so they leave the inbox (idempotent)."""
+    payload = {"ids": list(directive_ids), "by": by, "at": time.time()}
+    outcome = record(Ledger(), load_config(), "ack", payload)
+    click.echo(f"acknowledged {len(directive_ids)} ({outcome})")
 
 
 @board.command()
@@ -263,7 +279,7 @@ def comment(item_id: str, text: str, author: str) -> None:
     """Post a marked comment on an item's card (agent update or peer review)."""
     config = load_config()
     try:
-        with Ledger().transaction() as state:
+        with locked(Ledger(), config) as state:
             card = state.cards.get(item_id)
             if card is None:
                 raise ValueError(f"{item_id} has no card yet; run manifest board sync")
@@ -299,7 +315,7 @@ def scan(
         click.echo(scan_prompt(config))
         return
     try:
-        with Ledger().transaction() as state:
+        with locked(Ledger(), config) as state:
             client = client_factory()
             scanner = TaskScan(client, config, load_layout(client, config))
             if task_id:
@@ -341,3 +357,12 @@ def status(as_json: bool) -> None:
         for row in rows
     ] or ["no items"]
     _emit({"items": rows, "at": time.time()}, as_json, lines)
+
+
+def _register_agent_commands() -> None:
+    from manifest_agent.board.cli_agents import register
+
+    register(board)
+
+
+_register_agent_commands()

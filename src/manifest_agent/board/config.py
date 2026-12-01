@@ -48,6 +48,18 @@ class ScanConfig:
 
 
 @dataclass(frozen=True)
+class ControlConfig:
+    authorized_users: tuple[str, ...] = ()  # empty: the token's own account
+    receipts: bool = True
+
+
+@dataclass(frozen=True)
+class DispatchConfig:
+    delegate: str = ""  # path to manifest-delegate's scripts/delegate.py
+    sync_interval_minutes: int = 10
+
+
+@dataclass(frozen=True)
 class BoardConfig:
     """Resolved board layout. Every name here is a Todoist display name."""
 
@@ -65,6 +77,8 @@ class BoardConfig:
     done_archive_hours: float = 0.0
     handoff: HandoffConfig = field(default_factory=HandoffConfig)
     scan: ScanConfig = field(default_factory=ScanConfig)
+    control: ControlConfig = field(default_factory=ControlConfig)
+    dispatch: DispatchConfig = field(default_factory=DispatchConfig)
 
     def workstream(self, key: str | None) -> Workstream:
         wanted = key or self.default_workstream
@@ -158,6 +172,8 @@ def _build(data: Mapping[str, Any]) -> BoardConfig:
         done_archive_hours=float(data.get("done_archive_hours") or 0),
         handoff=_build_handoff(data.get("handoff") or {}),
         scan=_build_scan(data.get("scan") or {}),
+        control=_build_control(data.get("control") or {}),
+        dispatch=_build_dispatch(data.get("dispatch") or {}),
     )
     config.workstream(config.default_workstream)
     for key in config.handoff.projects.values():
@@ -182,4 +198,23 @@ def _build_scan(data: Mapping[str, Any]) -> ScanConfig:
         suggest_label=str(data.get("suggest_label") or ""),
         rescan_days=float(data.get("rescan_days") or 30),
         max_tasks=int(data.get("max_tasks") or 40),
+    )
+
+
+def _build_control(data: Mapping[str, Any]) -> ControlConfig:
+    users = data.get("authorized_users") or []
+    if not isinstance(users, list):
+        raise ValueError("control.authorized_users must be a list of user ids")
+    return ControlConfig(
+        authorized_users=tuple(str(user) for user in users),
+        receipts=bool(data.get("receipts", True)),
+    )
+
+
+def _build_dispatch(data: Mapping[str, Any]) -> DispatchConfig:
+    interval = int(data.get("sync_interval_minutes") or 10)
+    if interval < 1:
+        raise ValueError("dispatch.sync_interval_minutes must be at least 1")
+    return DispatchConfig(
+        delegate=str(data.get("delegate") or ""), sync_interval_minutes=interval
     )

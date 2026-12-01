@@ -6,6 +6,13 @@ import itertools
 from collections.abc import Mapping
 from typing import Any
 
+OWNER_UID = "9001"  # the account that owns the fake token
+
+
+def _owner() -> dict[str, Any]:
+    """``current_user`` for the fake: the account that owns the token."""
+    return {"id": OWNER_UID, "full_name": "Board Owner"}
+
 
 class FakeTodoist:
     """Implements the TodoistClient protocol over plain dicts.
@@ -28,6 +35,7 @@ class FakeTodoist:
             )
         }
         self.calls: list[tuple[str, str]] = []
+        self.current_user = _owner
 
     # -- helpers for tests ----------------------------------------------------
 
@@ -36,8 +44,10 @@ class FakeTodoist:
         self.objects[kind][obj["id"]] = obj
         return obj
 
-    def human_comment(self, task_id: str, content: str) -> dict[str, Any]:
-        return self.seed("comments", task_id=task_id, content=content)
+    def human_comment(
+        self, task_id: str, content: str, uid: str = OWNER_UID
+    ) -> dict[str, Any]:
+        return self.seed("comments", task_id=task_id, content=content, posted_uid=uid)
 
     def human_move(self, task_id: str, section_id: str) -> None:
         self.objects["tasks"][task_id]["section_id"] = section_id

@@ -2,14 +2,14 @@
 
 The ledger is one JSON file under ``$XDG_STATE_HOME/manifest/board/``. Every
 read-modify-write happens inside :meth:`Ledger.transaction`, which holds an
-exclusive ``flock`` and replaces the file atomically with mode 0600, so a hook
+exclusive lock and replaces the file atomically with mode 0600, so a hook
 reporting progress and a timer running ``board sync`` cannot lose each other's
-writes.
+writes. Readers (``inbox``, ``status``) take no lock: the atomic replace means
+they always see a whole file.
 """
 
 from __future__ import annotations
 
-import fcntl
 import json
 import os
 import tempfile
@@ -19,10 +19,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from manifest_agent.board.locking import exclusive
 from manifest_agent.board.model import Directive, WorkItem
 from manifest_agent.paths import xdg_paths
 
 _SCHEMA_VERSION = 1
+_ACK_LOG_LIMIT = 500
 
 
 def default_ledger_path(env: Mapping[str, str] | None = None) -> Path:
@@ -41,9 +43,14 @@ class CardLink:
     completed: bool = False
     done_since: float | None = None  # when the card entered Done (auto-archive)
     seen_comment_ids: list[str] = field(default_factory=list)
+    owner: str = ""  # device that won a claim on this card ("" = this device)
 
     def to_dict(self) -> dict[str, Any]:
         return dict(self.__dict__)
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> CardLink:
+        return cls(**{k: v for k, v in data.items() if k in cls.__dataclass_fields__})
 
 
 @dataclass
@@ -66,6 +73,11 @@ class LedgerState:
     inbox: list[Directive] = field(default_factory=list)
     handoffs: dict[str, HandoffLink] = field(default_factory=dict)  # item id ->
     scanned: dict[str, float] = field(default_factory=dict)  # task id -> when
+    # directive id -> {"session", "count", "at"}: who it was shown to, how often
+    deliveries: dict[str, dict[str, Any]] = field(default_factory=dict)
+    acked: dict[str, dict[str, Any]] = field(default_factory=dict)  # id -> by/at
+    # directive ids whose receipt comment is posted on the card
+    receipts: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -75,6 +87,9 @@ class LedgerState:
             "inbox": [directive.to_dict() for directive in self.inbox],
             "handoffs": {key: link.to_dict() for key, link in self.handoffs.items()},
             "scanned": dict(self.scanned),
+            "deliveries": dict(self.deliveries),
+            "acked": dict(self.acked),
+            "receipts": list(self.receipts),
         }
 
     @classmethod
@@ -87,7 +102,8 @@ class LedgerState:
                 for key, value in data.get("items", {}).items()
             },
             cards={
-                key: CardLink(**value) for key, value in data.get("cards", {}).items()
+                key: CardLink.from_dict(value)
+                for key, value in data.get("cards", {}).items()
             },
             inbox=[Directive.from_dict(value) for value in data.get("inbox", [])],
             handoffs={
@@ -97,6 +113,9 @@ class LedgerState:
             scanned={
                 str(key): float(value) for key, value in data.get("scanned", {}).items()
             },
+            deliveries=dict(data.get("deliveries", {})),
+            acked=dict(data.get("acked", {})),
+            receipts=list(data.get("receipts", [])),
         )
 
     def add_directive(self, directive: Directive) -> bool:
@@ -106,9 +125,18 @@ class LedgerState:
         self.inbox.append(directive)
         return True
 
-    def ack(self, directive_ids: set[str]) -> int:
+    def ack(self, directive_ids: set[str], by: str = "cli", at: float = 0.0) -> int:
+        """Drop handled directives from the inbox and log who acknowledged them.
+
+        Acknowledging an id twice, or one already gone, is a no-op.
+        """
         before = len(self.inbox)
-        self.inbox = [d for d in self.inbox if d.directive_id not in directive_ids]
+        gone = {d.directive_id for d in self.inbox if d.directive_id in directive_ids}
+        self.inbox = [d for d in self.inbox if d.directive_id not in gone]
+        for directive_id in gone:
+            self.acked[directive_id] = {"by": by, "at": at}
+            self.deliveries.pop(directive_id, None)
+        _trim(self.acked, _ACK_LOG_LIMIT)
         return before - len(self.inbox)
 
 
@@ -125,20 +153,16 @@ class Ledger:
         return LedgerState.from_dict(json.loads(self.path.read_text("utf-8")))
 
     @contextmanager
-    def transaction(self) -> Iterator[LedgerState]:
-        self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        lock_path = self.path.with_suffix(".lock")
-        descriptor = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
-        try:
-            fcntl.flock(descriptor, fcntl.LOCK_EX)
-            state = self.read()
-            self._held = True
-            yield state
-            self._write(state)
-        finally:
-            self._held = False
-            fcntl.flock(descriptor, fcntl.LOCK_UN)
-            os.close(descriptor)
+    def transaction(self, timeout: float | None = None) -> Iterator[LedgerState]:
+        """Locked read-modify-write; raises ``LockBusy`` after ``timeout``."""
+        with exclusive(self.path.with_suffix(".lock"), timeout):
+            try:
+                state = self.read()
+                self._held = True
+                yield state
+                self._write(state)
+            finally:
+                self._held = False
 
     def save(self, state: LedgerState) -> None:
         """Persist mid-transaction, after a remote write (a checkpoint).
@@ -163,3 +187,11 @@ class Ledger:
         except BaseException:
             Path(temporary).unlink(missing_ok=True)
             raise
+
+
+def _trim(log: dict[str, dict[str, Any]], limit: int) -> None:
+    """Keep the newest ``limit`` entries of an id -> {"at": ...} log."""
+    if len(log) <= limit:
+        return
+    for key in sorted(log, key=lambda k: log[k].get("at", 0))[: len(log) - limit]:
+        del log[key]

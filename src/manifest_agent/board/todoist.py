@@ -53,6 +53,8 @@ class TodoistClient(Protocol):
 
     def set_task_completed(self, task_id: str, completed: bool) -> None: ...
 
+    def current_user(self) -> dict[str, Any]: ...
+
 
 def token_path(env: Mapping[str, str] | None = None) -> Path:
     return xdg_paths(env).config / "todoist.token"
@@ -124,6 +126,13 @@ class HttpTodoistClient:
     def set_task_completed(self, task_id: str, completed: bool) -> None:
         verb = "close" if completed else "reopen"
         self._request("POST", f"/tasks/{_quote(task_id)}/{verb}")
+
+    def current_user(self) -> dict[str, Any]:
+        """The account that owns the token (id, name); never the token."""
+        user = self._sync({"sync_token": "*", "resource_types": ["user"]}).get("user")
+        if not isinstance(user, dict) or "id" not in user:
+            raise TodoistError("POST /sync: no user in reply")
+        return {"id": str(user["id"]), "full_name": user.get("full_name", "")}
 
     def _sync_add(self, kind: str, payload: Mapping[str, Any]) -> dict[str, Any]:
         command_id, temp_id = str(uuid.uuid4()), str(uuid.uuid4())

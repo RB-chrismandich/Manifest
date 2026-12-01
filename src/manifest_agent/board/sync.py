@@ -18,7 +18,9 @@ Pull rules
     * A checked-off or deleted card -> an archive directive (once).
     * A card moved out of the board -> an archive directive (once); the card
       is retired and never written to again.
-    * Every new comment without the bot marker -> a parsed directive.
+    * Every new comment without the bot marker -> a parsed directive. A
+      command from anyone outside ``control.authorized_users`` (default: the
+      token's own account) is delivered as plain text, marked unauthorized.
 
 Every mutation is scoped against Todoist itself, not the ledger: before a
 card is written, its live task must be active in one of the board's
@@ -39,7 +41,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from manifest_agent.board import directives
+from manifest_agent.board import directives, remote
 from manifest_agent.board.config import BoardConfig
 from manifest_agent.board.ledger import CardLink, LedgerState
 from manifest_agent.board.model import Directive, Step, WorkItem
@@ -99,6 +101,7 @@ class BoardSync:
         # only right after pull, and archive_done only right after pull/push.
         self._snapshot: dict[str, dict] | None = None
         self._reuse: frozenset[str] = frozenset()
+        self._authors: frozenset[str] | None = None  # read on first command
 
     # -- push ---------------------------------------------------------------
 
@@ -123,7 +126,7 @@ class BoardSync:
             if card is None:
                 adopted = _adopt(self._active_tasks(), item)
                 card = (
-                    _adopted_link(self.layout, adopted, stamp)
+                    adopted_link(self.layout, adopted, stamp)
                     if adopted
                     else self._create(item, stamp)
                 )
@@ -134,8 +137,8 @@ class BoardSync:
                     continue
                 # An adopted card holds whatever was sent before the reply was
                 # lost; fall through so the current report is pushed onto it.
-            if card.completed or self._live_task(card) is None:
-                continue  # retired, or gone from the board: pull settles it
+            if card.completed or card.owner or self._live_task(card) is None:
+                continue  # retired, held by another device, or off the board
             if item.step.value != card.pushed_step and self._move(item, card, stamp):
                 report.moved.append(item.item_id)
                 self.checkpoint()
@@ -250,22 +253,32 @@ class BoardSync:
         self, item_id: str, card: CardLink, task: dict, now: float
     ) -> list[Directive]:
         found: list[Directive] = []
+        comments = self.client.list_objects("comments", {"task_id": card.task_id})
+        _follow_claims(card, comments, self.config)
         current = self.layout.step_of(str(task.get("section_id") or "")) or None
         previous = Step(card.section_step)
         if current is not None and current is not previous:
-            found.append(directives.from_move(item_id, previous, current, now=now))
+            if not card.owner:
+                found.append(directives.from_move(item_id, previous, current, now))
             card.section_step = current.value
             card.done_since = now if current is Step.DONE else None
         seen = set(card.seen_comment_ids)
-        for comment in self.client.list_objects("comments", {"task_id": card.task_id}):
+        for comment in comments:
             comment_id = str(comment["id"])
             if comment_id in seen:
                 continue
             card.seen_comment_ids.append(comment_id)
             content = str(comment.get("content", ""))
-            if directives.is_bot_comment(content, self.config.bot_marker):
-                continue
-            found.append(directives.from_comment(item_id, comment, now=now))
+            if card.owner or directives.is_bot_comment(content, self.config.bot_marker):
+                continue  # bot notes, or a card another device now holds
+            authorized = True
+            if directives.command_of(content) is not None:
+                if self._authors is None:
+                    self._authors = allowed_authors(self.client, self.config)
+                authorized = str(comment.get("posted_uid") or "") in self._authors
+            found.append(
+                directives.from_comment(item_id, comment, now, authorized=authorized)
+            )
         return found
 
     # -- tidy ----------------------------------------------------------------
@@ -286,7 +299,7 @@ class BoardSync:
             self._snapshot = None
         self._reuse = frozenset()
         for item_id, card in state.cards.items():
-            if card.completed or card.done_since is None:
+            if card.completed or card.owner or card.done_since is None:
                 continue
             if stamp - card.done_since < hours * 3600:
                 continue
@@ -323,6 +336,27 @@ class BoardSync:
         return comment_id
 
 
+def _follow_claims(card: CardLink, comments: list[dict], config: BoardConfig) -> None:
+    """Hand a card to the device that won a claim on it, or take it back.
+
+    When a claim from another device holds the card, this device stops
+    writing it. When that claim is released, the push markers are cleared so
+    the next push restores this device's view of the card.
+    """
+    held = remote.winner(comments, config.bot_marker)
+    owner = held["device"] if held and held["device"] != config.device else ""
+    if card.owner and not owner:
+        card.pushed_step = card.pushed_digest = ""
+    card.owner = owner
+
+
+def allowed_authors(client: TodoistClient, config: BoardConfig) -> frozenset[str]:
+    """Todoist user ids whose comments may control agents."""
+    if config.control.authorized_users:
+        return frozenset(config.control.authorized_users)
+    return frozenset({str(client.current_user()["id"])})
+
+
 def _adopt(tasks: dict[str, dict], item: WorkItem) -> dict | None:
     """A live card already made for this item (its create was not recorded)."""
     footer = f"{ITEM_FOOTER_KEY}: {item.item_id}"
@@ -334,7 +368,7 @@ def _adopt(tasks: dict[str, dict], item: WorkItem) -> dict | None:
     return None
 
 
-def _adopted_link(layout: Layout, task: dict, now: float) -> CardLink:
+def adopted_link(layout: Layout, task: dict, now: float) -> CardLink:
     """Link an adopted card as Todoist has it, with nothing marked as pushed.
 
     The empty push markers make the same push send the current step and
