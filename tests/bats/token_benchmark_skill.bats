@@ -18,6 +18,16 @@ load '../test_helper/bats-assert/load'
 REPO_ROOT="$BATS_TEST_DIRNAME/../.."
 SKILL_MD="$REPO_ROOT/.claude/skills/token-benchmark/SKILL.md"
 
+# Pulls out the fenced ```bash block that immediately follows "## Prerequisites".
+extract_prerequisites_block() {
+    awk '
+        /^## Prerequisites/ { found=1 }
+        found && /^```bash/ { incode=1; next }
+        incode && /^```/ { exit }
+        incode { print }
+    ' "$SKILL_MD"
+}
+
 # Pulls out the fenced ```bash block that immediately follows "## Execution".
 extract_execution_block() {
     awk '
@@ -112,4 +122,40 @@ teardown() {
     assert_failure
     run grep -c '^uv .*--group benchmark' "$CALL_LOG"
     assert_output "1"
+}
+
+# --- Prerequisites: ANTHROPIC_API_KEY preflight ------------------------------
+# The old `echo "${KEY:+...}" || echo missing` never reached the missing branch
+# (echo of an empty string still succeeds), so an unset key passed silently.
+
+run_preflight() {
+    extract_prerequisites_block > "$SANDBOX/preflight.sh"
+    mkdir -p "$SANDBOX/repo/tests/token_benchmark"
+    run env -u ANTHROPIC_API_KEY PATH="$MOCK_BIN:$PATH" "$@" \
+        bash -c 'cd "$1" && bash "$2"' _ "$SANDBOX/repo" "$SANDBOX/preflight.sh"
+}
+
+@test "preflight reports a missing ANTHROPIC_API_KEY on the API path" {
+    run_preflight ARGUMENTS="--providers claude"
+    assert_success
+    assert_output --partial "ANTHROPIC_API_KEY: missing"
+}
+
+@test "preflight treats an empty ANTHROPIC_API_KEY as missing" {
+    run_preflight ARGUMENTS="" ANTHROPIC_API_KEY=""
+    assert_output --partial "ANTHROPIC_API_KEY: missing"
+}
+
+@test "preflight reports a set ANTHROPIC_API_KEY without printing it" {
+    run_preflight ARGUMENTS="--providers claude" ANTHROPIC_API_KEY="sk-test-preflight-sentinel"
+    assert_success
+    assert_output --partial "ANTHROPIC_API_KEY: set"
+    refute_output --partial "sk-test-preflight-sentinel"
+}
+
+@test "preflight does not require ANTHROPIC_API_KEY for --cli-only" {
+    run_preflight ARGUMENTS="--suite academic --providers antigravity --cli-only"
+    assert_success
+    assert_output --partial "ANTHROPIC_API_KEY: not needed"
+    refute_output --partial "ANTHROPIC_API_KEY: missing"
 }

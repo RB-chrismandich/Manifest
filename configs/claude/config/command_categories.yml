@@ -131,3 +131,4 @@ overrides:
   help: meta
   learning-capture: meta
   memory-compress: meta
+  token-conserve: meta

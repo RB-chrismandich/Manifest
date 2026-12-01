@@ -169,7 +169,7 @@ def test_generated_catalog_covers_all_domain_skills(
 
     assert result.returncode == 0, result.stderr
     catalog = json.loads(result.stdout)
-    assert len(catalog["commands"]) == 116
+    assert len(catalog["commands"]) == 117
     assert any(
         item["qualified_name"] == "manifest-ops:renovate-config"
         for item in catalog["commands"]

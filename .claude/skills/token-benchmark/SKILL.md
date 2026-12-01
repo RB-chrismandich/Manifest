@@ -34,8 +34,19 @@ if [ ! -d tests/token_benchmark ]; then
   exit 2
 fi
 
-# API keys
-echo "${ANTHROPIC_API_KEY:+claude api key: set}" || echo "ANTHROPIC_API_KEY: missing"
+# API key -- needed only when the API path runs, i.e. unless $ARGUMENTS has
+# --cli-only or --report-only (the same rule the Execution block uses).
+# Test for a non-empty value and never print it.
+case " ${ARGUMENTS:-} " in
+  *" --cli-only "* | *" --report-only "*)
+    echo "ANTHROPIC_API_KEY: not needed (no API path)" ;;
+  *)
+    if [ -n "${ANTHROPIC_API_KEY:-}" ]; then
+      echo "ANTHROPIC_API_KEY: set"
+    else
+      echo "ANTHROPIC_API_KEY: missing (required for the API path; --cli-only skips it)"
+    fi ;;
+esac
 
 # CLI binaries
 command -v claude    && echo "claude binary: ok"    || echo "claude binary: missing"
