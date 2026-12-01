@@ -11,13 +11,17 @@ import click
 
 from manifest_agent.board.config import BoardConfig, load_config
 from manifest_agent.board.dryrun import DryRunClient
+from manifest_agent.board.handoff import GtdHandoff
 from manifest_agent.board.ledger import Ledger, LedgerState
 from manifest_agent.board.model import Action, Directive, Step, WorkItem
 from manifest_agent.board.sources import import_delegate_jobs
 from manifest_agent.board.structure import (
+    Layout,
     LayoutMissing,
     apply_layout,
+    ensure_filter,
     load_layout,
+    plan_filter,
     plan_layout,
 )
 from manifest_agent.board.sync import BoardSync, ScopeError, SyncReport
@@ -56,20 +60,30 @@ def board() -> None:
 @click.option("--apply", is_flag=True, help="Create what is missing (default: plan).")
 @click.option("--json", "as_json", is_flag=True)
 def setup(apply: bool, as_json: bool) -> None:
-    """Plan (or with --apply, create) the board projects, columns, and labels."""
+    """Plan (or with --apply, create) the board projects, columns, and filter."""
     config = load_config()
     try:
         client = client_factory()
         planned = plan_layout(client, config)
+        planned_filter = plan_filter(client, config)
         if apply and planned:
             apply_layout(client, config)
     except _FAILURES as error:
         raise click.ClickException(str(error)) from error
+    warning = ""
+    if apply and planned_filter:
+        try:
+            ensure_filter(client, config)
+        except TodoistError as error:
+            warning = f"board created, but the Needs you filter was not: {error}"
+    planned = planned + planned_filter
     verb = "created" if apply else "would create"
     lines = [f"{verb}: {entry}" for entry in planned] or ["board is up to date"]
     if planned and not apply:
         lines.append("re-run with --apply to create these in Todoist")
-    _emit({"applied": apply, "changes": planned}, as_json, lines)
+    if warning:
+        lines.append(warning)
+    _emit({"applied": apply, "changes": planned, "warning": warning}, as_json, lines)
 
 
 @board.command()
@@ -137,7 +151,11 @@ def sync(dry_run: bool, no_delegate: bool, as_json: bool) -> None:
         raise click.ClickException(str(error)) from error
     lines = [
         f"created {len(report_.created)}, moved {len(report_.moved)}, "
-        f"updated {len(report_.updated)}, new directives {len(report_.directives)}",
+        f"updated {len(report_.updated)}, archived {len(report_.archived)}, "
+        f"new directives {len(report_.directives)}",
+        *(f"handed off to an agent: {i}" for i in report_.handed_off),
+        *(f"checked off your task: {i}" for i in report_.gtd_closed),
+        *(f"handed back to you: {i}" for i in report_.gtd_returned),
         *(f"would {entry}" for entry in writes),
         *(_directive_line(d) for d in report_.directives),
     ]
@@ -148,8 +166,7 @@ def _sync(state: LedgerState, config: BoardConfig, no_delegate: bool) -> SyncRep
     if not no_delegate:
         import_delegate_jobs(state, config)
     client = client_factory()
-    engine = BoardSync(client, config, load_layout(client, config))
-    return engine.pull(state, engine.push(state))
+    return _run(client, config, load_layout(client, config), state)
 
 
 def _dry_sync(
@@ -158,8 +175,20 @@ def _dry_sync(
     if not no_delegate:
         import_delegate_jobs(state, config)
     client = DryRunClient(client_factory())
-    engine = BoardSync(client, config, apply_layout(client, config))
-    return engine.pull(state, engine.push(state)), client.writes
+    return _run(client, config, apply_layout(client, config), state), client.writes
+
+
+def _run(
+    client: TodoistClient, config: BoardConfig, layout: Layout, state: LedgerState
+) -> SyncReport:
+    """Take new handoffs, push, pull feedback, tidy Done, then settle handoffs."""
+    engine = BoardSync(client, config, layout)
+    handoff = GtdHandoff(client, config, layout)
+    report_ = handoff.intake(state)
+    engine.push(state, report_)
+    engine.pull(state, report_)
+    engine.archive_done(state, report_)
+    return handoff.reconcile(state, report_)
 
 
 @board.command()
@@ -234,6 +263,7 @@ def comment(item_id: str, text: str, author: str) -> None:
 @click.option("--json", "as_json", is_flag=True)
 def status(as_json: bool) -> None:
     """Show local items, their columns, and pending directive counts."""
+    config = load_config()
     state = Ledger().read()
     rows = []
     for item in state.items.values():
@@ -242,7 +272,7 @@ def status(as_json: bool) -> None:
             {
                 **item.to_dict(),
                 "card": card.task_id if card else None,
-                "column": card.section_step if card else None,
+                "column": config.columns[Step(card.section_step)] if card else None,
                 "archived": bool(card and card.completed),
                 "pending": sum(d.item_id == item.item_id for d in state.inbox),
             }

@@ -39,7 +39,20 @@ class CardLink:
     pushed_step: str  # step Manifest last pushed; a new report differs from it
     pushed_digest: str = ""  # content/labels digest last pushed
     completed: bool = False
+    done_since: float | None = None  # when the card entered Done (auto-archive)
     seen_comment_ids: list[str] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return dict(self.__dict__)
+
+
+@dataclass
+class HandoffLink:
+    """A task in the user's own projects that was handed to an agent."""
+
+    task_id: str
+    labels_added: list[str] = field(default_factory=list)
+    status: str = "open"  # open | closed (agent finished) | returned | gone
 
     def to_dict(self) -> dict[str, Any]:
         return dict(self.__dict__)
@@ -50,6 +63,7 @@ class LedgerState:
     items: dict[str, WorkItem] = field(default_factory=dict)
     cards: dict[str, CardLink] = field(default_factory=dict)
     inbox: list[Directive] = field(default_factory=list)
+    handoffs: dict[str, HandoffLink] = field(default_factory=dict)  # item id ->
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -57,6 +71,7 @@ class LedgerState:
             "items": {key: item.to_dict() for key, item in self.items.items()},
             "cards": {key: card.to_dict() for key, card in self.cards.items()},
             "inbox": [directive.to_dict() for directive in self.inbox],
+            "handoffs": {key: link.to_dict() for key, link in self.handoffs.items()},
         }
 
     @classmethod
@@ -72,6 +87,10 @@ class LedgerState:
                 key: CardLink(**value) for key, value in data.get("cards", {}).items()
             },
             inbox=[Directive.from_dict(value) for value in data.get("inbox", [])],
+            handoffs={
+                key: HandoffLink(**value)
+                for key, value in data.get("handoffs", {}).items()
+            },
         )
 
     def add_directive(self, directive: Directive) -> bool:

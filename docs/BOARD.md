@@ -6,8 +6,9 @@ ask for a peer review without opening a terminal.
 
 ## Layout in Todoist
 
-Everything lives under one top-level project, so the rest of your account (your
-own projects, labels, filters) is never read for steering and never changed.
+Everything lives under one top-level project. The rest of your account is
+never read for steering and never changed, with one opt-in exception: tasks you
+hand to an agent with the `agent` label (see [GTD handoff](#gtd-handoff)).
 
 ```text
 Agents/                     (root project)
@@ -19,12 +20,30 @@ Agents/                     (root project)
 ├── Family and home         gifts, school notes, house follow-ups
 ├── Maker builds            hardware projects: parts, configs, bench tests
 └── ReefBytes ops           partner updates, filings, finance admin
-    columns: Queued | Planning | Working | Needs review | Blocked | Done
-    labels:  agent, device-<machine>, harness-<tool>
+    columns: Up next | Working | Needs you | Done
+    labels:  agent, device-<machine>, harness-<tool>, blocked (while blocked)
+
+Filter "Agents: Needs you" = ##Agents & /Needs you   (one view across boards)
 ```
 
-Filter across workstreams with ordinary Todoist filters, for example
-`##Agents & @harness-codex` or `##Agents & @device-mac-studio & /Needs review`.
+**Needs you** is the one place to look: `setup --apply` saves a filter that
+shows only cards waiting on you across all boards. Blocked work also lands in
+Needs you, with the `blocked` label so you can tell it from finished work
+waiting for review. If your plan has no room for another filter (Todoist's free
+plan allows 3), setup says so and the board still works; set
+`needs_you_filter: ""` to skip it.
+
+Agents can still report six steps (`queued`, `planning`, `working`, `review`,
+`blocked`, `done`); steps that share a column share a section, so a step change
+inside a column never moves the card.
+
+**Done cards hide themselves**: a card that has sat in Done for 24 hours is
+checked off on the next sync, so boards stay short. Change it with
+`done_archive_hours` (0 keeps them). Manifest's own check-off never reaches the
+agent as an archive request.
+
+Other views are ordinary Todoist filters, for example
+`##Agents & @harness-codex` or `##Agents & @device-mac-studio & @blocked`.
 
 Workstream keys for `--workstream`: `dev`, `admin`, `projects`, `wishlist`,
 `research`, `family`, `maker`, `reefbytes`.
@@ -45,14 +64,15 @@ is safe to call from hooks and never blocks on the network. `--item` is any
 stable id for the piece of work; later reports update the same card.
 
 Delegate jobs (`manifest-delegate`) are imported automatically on every sync:
-queued -> Queued, running -> Working, completed task -> Needs review,
-failed/timeout -> Blocked, cancelled or completed review -> Done.
+queued -> Up next, running -> Working, completed task -> Needs you,
+failed/timeout -> Needs you with `blocked`, cancelled or completed review ->
+Done.
 
 ## Syncing
 
 ```bash
 manifest board setup            # show what would be created
-manifest board setup --apply    # create the projects, columns, and agent label
+manifest board setup --apply    # create the projects, columns, label, filter
 manifest board sync --dry-run   # read Todoist, list every write, change nothing
 manifest board sync             # push items, pull feedback
 ```
@@ -77,8 +97,7 @@ and a public HTTPS endpoint, which a laptop does not have.
 | Comment `/pause` | `pause` |
 | Any other comment | `steer`, with your text |
 | Drag card to Done | `move_on` |
-| Drag card to Blocked | `pause` |
-| Drag card from Needs review back to Working | `retry` |
+| Drag card from Needs you back to Working | `retry` |
 | Check the card off, or delete it | `archive` |
 
 A drag is never undone by sync: the card stays where you put it until the agent
@@ -96,6 +115,41 @@ manifest board comment --item fix-login --author codex-review --text "Looks good
 
 Comment text is delivered as data. Nothing in a comment is executed; the agent
 decides what to do with it.
+
+## GTD handoff
+
+Put the `agent` label on a task in any of your own projects to hand it to an
+agent. On the next sync Manifest:
+
+1. queues a card for it in **Up next** on the matching board, with the task's
+   description as the card summary;
+2. adds your `waiting` label to the task, so it shows in your Waiting for list.
+
+When the card reaches **Done** (the agent reports done, or you drag it there),
+your task is checked off. If the card is checked off or deleted before Done,
+the task comes back to you: Manifest removes the `waiting` label it added and
+the `agent` label. If you check off or delete your task first, the agent gets
+an `archive` directive.
+
+The same `agent` label marks board cards and handoffs; a task counts as a
+handoff only when it is outside the Agents project, so the two never mix.
+Tasks already labelled `waiting` are skipped, since someone already holds them.
+These are the only tasks outside the board that Manifest reads, and it only
+changes their labels or checks them off.
+
+Map your projects to boards in `~/.config/manifest/board.yml`; sub-projects
+follow their parent, and an unmapped project uses a board with the same name,
+else `default_workstream`:
+
+```yaml
+handoff:
+  projects:
+    Errands: admin
+    Side projects: maker
+  device: mac-studio   # optional: only this machine takes new handoffs
+```
+
+Turn it off with `handoff: {enabled: false}`.
 
 ## Credentials
 

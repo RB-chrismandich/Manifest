@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import socket
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from importlib.resources import files
 from pathlib import Path
 from typing import Any
@@ -14,11 +14,30 @@ import yaml
 from manifest_agent.board.model import Step, slug
 from manifest_agent.paths import xdg_paths
 
+# When several steps share a column, a human drag into that column reads as the
+# first of these steps that maps to it (Working -> working, Needs you -> review).
+_HEAD_PREFERENCE = (
+    Step.QUEUED,
+    Step.WORKING,
+    Step.REVIEW,
+    Step.DONE,
+    Step.PLANNING,
+    Step.BLOCKED,
+)
+
 
 @dataclass(frozen=True)
 class Workstream:
     key: str
     name: str
+
+
+@dataclass(frozen=True)
+class HandoffConfig:
+    enabled: bool = False
+    waiting_label: str = ""
+    device: str = ""
+    projects: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -34,6 +53,10 @@ class BoardConfig:
     harness_prefix: str
     bot_marker: str
     device: str
+    blocked_label: str = ""
+    needs_you_filter: str = ""
+    done_archive_hours: float = 0.0
+    handoff: HandoffConfig = field(default_factory=HandoffConfig)
 
     def workstream(self, key: str | None) -> Workstream:
         wanted = key or self.default_workstream
@@ -43,18 +66,31 @@ class BoardConfig:
         known = ", ".join(stream.key for stream in self.workstreams)
         raise ValueError(f"unknown workstream {wanted!r} (known: {known})")
 
-    def step_for_section(self, section_name: str) -> Step | None:
-        for step, name in self.columns.items():
-            if name == section_name:
+    def column_names(self) -> list[str]:
+        """Distinct column names in board order."""
+        return list(dict.fromkeys(self.columns.values()))
+
+    def head_step(self, column: str) -> Step | None:
+        """The step a card in ``column`` is read as after a human drag."""
+        for step in _HEAD_PREFERENCE:
+            if self.columns[step] == column:
                 return step
         return None
 
-    def labels_for(self, device: str, harness: str) -> list[str]:
-        return [
+    def needs_you_query(self) -> str:
+        return f"##{self.root_project} & /{self.columns[Step.REVIEW]}"
+
+    def labels_for(
+        self, device: str, harness: str, step: Step | None = None
+    ) -> list[str]:
+        labels = [
             self.agent_label,
             f"{self.device_prefix}{slug(device)}",
             f"{self.harness_prefix}{slug(harness)}",
         ]
+        if step is Step.BLOCKED and self.blocked_label:
+            labels.append(self.blocked_label)
+        return labels
 
 
 def _default_mapping() -> dict[str, Any]:
@@ -106,6 +142,24 @@ def _build(data: Mapping[str, Any]) -> BoardConfig:
         harness_prefix=str(labels["harness_prefix"]),
         bot_marker=str(data["bot_marker"]),
         device=str(data.get("device") or socket.gethostname().split(".")[0]),
+        blocked_label=str(labels.get("blocked") or ""),
+        needs_you_filter=str(data.get("needs_you_filter") or ""),
+        done_archive_hours=float(data.get("done_archive_hours") or 0),
+        handoff=_build_handoff(data.get("handoff") or {}),
     )
     config.workstream(config.default_workstream)
+    for key in config.handoff.projects.values():
+        config.workstream(key)
     return config
+
+
+def _build_handoff(data: Mapping[str, Any]) -> HandoffConfig:
+    projects = data.get("projects") or {}
+    if not isinstance(projects, dict):
+        raise ValueError("handoff.projects must map project names to workstreams")
+    return HandoffConfig(
+        enabled=bool(data.get("enabled")),
+        waiting_label=str(data.get("waiting_label") or ""),
+        device=str(data.get("device") or ""),
+        projects={str(name): str(key) for name, key in projects.items()},
+    )

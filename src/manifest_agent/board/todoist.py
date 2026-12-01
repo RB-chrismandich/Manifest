@@ -18,6 +18,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Protocol
@@ -26,7 +27,8 @@ from manifest_agent.paths import xdg_paths
 
 API_BASE = "https://api.todoist.com/api/v1"
 TOKEN_ENV = "TODOIST_API_TOKEN"
-_KINDS = {"projects", "sections", "labels", "tasks", "comments"}
+_KINDS = {"projects", "sections", "labels", "tasks", "comments", "filters"}
+_SYNC_KINDS = {"filters"}  # only reachable through the /sync endpoint
 _MAX_RETRIES = 3
 
 
@@ -86,6 +88,9 @@ class HttpTodoistClient:
         self, kind: str, params: Mapping[str, str] | None = None
     ) -> list[dict[str, Any]]:
         _check_kind(kind)
+        if kind in _SYNC_KINDS:
+            reply = self._sync({"sync_token": "*", "resource_types": [kind]})
+            return [row for row in reply.get(kind, []) if not row.get("is_deleted")]
         query = dict(params or {})
         results: list[dict[str, Any]] = []
         while True:
@@ -98,6 +103,8 @@ class HttpTodoistClient:
 
     def create_object(self, kind: str, payload: Mapping[str, Any]) -> dict[str, Any]:
         _check_kind(kind)
+        if kind in _SYNC_KINDS:
+            return self._sync_add(kind, payload)
         return self._request("POST", f"/{kind}", body=payload)
 
     def get_task(self, task_id: str) -> dict[str, Any] | None:
@@ -117,6 +124,33 @@ class HttpTodoistClient:
     def set_task_completed(self, task_id: str, completed: bool) -> None:
         verb = "close" if completed else "reopen"
         self._request("POST", f"/tasks/{_quote(task_id)}/{verb}")
+
+    def _sync_add(self, kind: str, payload: Mapping[str, Any]) -> dict[str, Any]:
+        command_id, temp_id = str(uuid.uuid4()), str(uuid.uuid4())
+        command = {
+            "type": f"{kind[:-1]}_add",
+            "uuid": command_id,
+            "temp_id": temp_id,
+            "args": dict(payload),
+        }
+        reply = self._sync({"commands": [command]})
+        status = reply.get("sync_status", {}).get(command_id)
+        if status != "ok":
+            detail = status.get("error", status) if isinstance(status, dict) else status
+            raise TodoistError(f"sync {command['type']}: {detail}")
+        new_id = reply.get("temp_id_mapping", {}).get(temp_id, temp_id)
+        return {"id": str(new_id), **payload}
+
+    def _sync(self, fields: Mapping[str, Any]) -> dict[str, Any]:
+        form = {
+            key: value if isinstance(value, str) else json.dumps(value)
+            for key, value in fields.items()
+        }
+        data = urllib.parse.urlencode(form).encode("utf-8")
+        request = urllib.request.Request(self._base + "/sync", data=data, method="POST")
+        request.add_header("Authorization", f"Bearer {self._token}")
+        request.add_header("Content-Type", "application/x-www-form-urlencoded")
+        return self._send(request, "POST /sync")
 
     def _request(
         self,

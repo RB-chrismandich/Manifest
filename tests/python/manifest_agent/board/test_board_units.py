@@ -67,6 +67,7 @@ def test_ledger_round_trip_is_private(xdg):
     reread = ledger.read()
     assert reread.items["a"] == item
     assert reread.cards["a"].task_id == "t1"
+    assert reread.handoffs == {}
     assert reread.ack({"complete:a"}) == 1
     assert stat.S_IMODE(ledger.path.stat().st_mode) == 0o600
 
@@ -81,7 +82,7 @@ def test_user_override_and_validation(xdg, tmp_path):
     config = load_config(override)
     assert config.root_project == "Bots"
     assert config.columns[Step.DONE] == "Shipped"
-    assert config.columns[Step.QUEUED] == "Queued"
+    assert config.columns[Step.QUEUED] == "Up next"
 
 
 def _job(root, workspace, job_id, prompt="Refactor the parser", **record):

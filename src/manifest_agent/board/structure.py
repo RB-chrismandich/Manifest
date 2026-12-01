@@ -25,6 +25,7 @@ class Layout:
     root_id: str
     projects: dict[str, str] = field(default_factory=dict)  # workstream -> id
     sections: dict[tuple[str, Step], str] = field(default_factory=dict)
+    heads: dict[str, Step] = field(default_factory=dict)  # section id -> step
     labels: set[str] = field(default_factory=set)
 
     def project_ids(self) -> set[str]:
@@ -34,10 +35,18 @@ class Layout:
         return self.sections[(workstream, step)]
 
     def step_of(self, section_id: str | None) -> Step | None:
-        for (_, step), known in self.sections.items():
-            if known == section_id:
-                return step
-        return None
+        """The step a card in this column is read as (None: not a board column)."""
+        return self.heads.get(section_id or "")
+
+    def record_column(
+        self, config: BoardConfig, key: str, column: str, section_id: str
+    ) -> None:
+        for step, name in config.columns.items():
+            if name == column:
+                self.sections[(key, step)] = section_id
+        head = config.head_step(column)
+        if head is not None:
+            self.heads[section_id] = head
 
 
 def plan_layout(client: TodoistClient, config: BoardConfig) -> list[str]:
@@ -100,7 +109,7 @@ def _walk(
             if not create:
                 planned.extend(
                     f"create section {stream.name}/{name}"
-                    for name in config.columns.values()
+                    for name in config.column_names()
                 )
                 continue
             project = client.create_object(
@@ -137,9 +146,9 @@ def _walk_sections(
             "sections", {"project_id": layout.projects[key]}
         )
     }
-    for step, column in config.columns.items():
+    for column in config.column_names():
         if column in existing:
-            layout.sections[(key, step)] = existing[column]
+            layout.record_column(config, key, column, existing[column])
         else:
             planned.append(f"create section {name}/{column}")
 
@@ -147,13 +156,14 @@ def _walk_sections(
 def _create_sections(
     client: TodoistClient, config: BoardConfig, layout: Layout, key: str
 ) -> None:
-    for step, column in config.columns.items():
-        if (key, step) in layout.sections:
+    for column in config.column_names():
+        step = config.head_step(column)
+        if step is None or (key, step) in layout.sections:
             continue
         section = client.create_object(
             "sections", {"name": column, "project_id": layout.projects[key]}
         )
-        layout.sections[(key, step)] = str(section["id"])
+        layout.record_column(config, key, column, str(section["id"]))
 
 
 def _plan_children(config: BoardConfig) -> list[str]:
@@ -161,10 +171,35 @@ def _plan_children(config: BoardConfig) -> list[str]:
     for stream in config.workstreams:
         planned.append(f"create project {config.root_project}/{stream.name}")
         planned.extend(
-            f"create section {stream.name}/{name}" for name in config.columns.values()
+            f"create section {stream.name}/{name}" for name in config.column_names()
         )
     planned.append(f"create label {config.agent_label!r}")
     return planned
+
+
+def plan_filter(client: TodoistClient, config: BoardConfig) -> list[str]:
+    """The saved "Needs you" filter, if configured and not there yet."""
+    if not config.needs_you_filter:
+        return []
+    names = {str(item.get("name")) for item in client.list_objects("filters")}
+    if config.needs_you_filter in names:
+        return []
+    return [f"create filter {config.needs_you_filter!r} ({config.needs_you_query()})"]
+
+
+def ensure_filter(client: TodoistClient, config: BoardConfig) -> bool:
+    """Create the "Needs you" filter when missing; True if it was created.
+
+    Kept apart from the layout so a missing filter (deleted, or over the free
+    plan's filter limit) never stops ``sync``.
+    """
+    if not plan_filter(client, config):
+        return False
+    client.create_object(
+        "filters",
+        {"name": config.needs_you_filter, "query": config.needs_you_query()},
+    )
+    return True
 
 
 def _find(projects: list[dict], name: str, parent_id: str | None) -> dict | None:

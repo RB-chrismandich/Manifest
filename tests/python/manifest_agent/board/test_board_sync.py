@@ -164,3 +164,74 @@ def test_workstream_routing(engine, layout, fake):
 
     task = fake.objects["tasks"][state.cards["draft-reply"].task_id]
     assert task["section_id"] == layout.section_id("admin", Step.QUEUED)
+
+
+def test_new_step_in_the_same_column_records_without_a_move(engine, state, fake):
+    state.items["fix-login"] = _item(Step.PLANNING)
+    engine.push(state)
+    fake.calls.clear()
+    state.items["fix-login"] = _item(Step.WORKING)
+
+    report = engine.push(state)
+
+    assert report.moved == []
+    assert ("move", state.cards["fix-login"].task_id) not in fake.calls
+    assert state.cards["fix-login"].pushed_step == "working"
+
+
+def test_blocked_sits_in_needs_you_with_the_blocked_label(engine, state, layout, fake):
+    state.items["fix-login"] = _item(Step.BLOCKED)
+    engine.push(state)
+    task = fake.objects["tasks"][state.cards["fix-login"].task_id]
+    assert task["section_id"] == layout.section_id("dev", Step.REVIEW)
+    assert "blocked" in task["labels"]
+
+    state.items["fix-login"] = _item(Step.REVIEW)
+    report = engine.push(state)
+
+    assert report.moved == []
+    assert report.updated == ["fix-login"]
+    assert "blocked" not in task["labels"]
+
+
+DAY = 24 * 3600
+
+
+def test_done_cards_archive_after_a_day_and_stay_quiet(engine, state, fake):
+    state.items["fix-login"] = _item(Step.DONE)
+    engine.push(state, now=1000.0)
+    card = state.cards["fix-login"]
+
+    assert engine.archive_done(state, now=1000.0 + DAY - 1).archived == []
+    report = engine.archive_done(state, now=1000.0 + DAY)
+
+    assert report.archived == ["fix-login"]
+    assert fake.objects["tasks"][card.task_id]["checked"] is True
+    assert card.completed is True
+    assert engine.pull(state).directives == []
+
+
+def test_human_drag_into_done_starts_the_clock_and_out_stops_it(
+    engine, state, layout, fake
+):
+    engine.push(state, now=0.0)
+    card = state.cards["fix-login"]
+    fake.human_move(card.task_id, layout.section_id("dev", Step.DONE))
+    engine.pull(state, now=50.0)
+    assert card.done_since == 50.0
+
+    fake.human_move(card.task_id, layout.section_id("dev", Step.WORKING))
+    engine.pull(state, now=60.0)
+
+    assert card.done_since is None
+    assert engine.archive_done(state, now=60.0 + 2 * DAY).archived == []
+
+
+def test_zero_hours_keeps_done_cards(fake, config, layout, state):
+    from dataclasses import replace
+
+    keep = BoardSync(fake, replace(config, done_archive_hours=0), layout)
+    state.items["fix-login"] = _item(Step.DONE)
+    keep.push(state, now=0.0)
+
+    assert keep.archive_done(state, now=10 * DAY).archived == []

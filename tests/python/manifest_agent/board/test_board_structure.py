@@ -8,7 +8,9 @@ from manifest_agent.board.model import Step
 from manifest_agent.board.structure import (
     LayoutMissing,
     apply_layout,
+    ensure_filter,
     load_layout,
+    plan_filter,
     plan_layout,
 )
 
@@ -22,7 +24,8 @@ def test_plan_on_empty_account_lists_everything_and_writes_nothing(fake, config)
     assert (
         sum(entry.startswith("create project Agents/") for entry in planned) == streams
     )
-    assert sum(entry.startswith("create section") for entry in planned) == streams * 6
+    assert config.column_names() == ["Up next", "Working", "Needs you", "Done"]
+    assert sum(entry.startswith("create section") for entry in planned) == streams * 4
     assert "create label 'agent'" in planned
     assert fake.calls == []
 
@@ -37,7 +40,7 @@ def test_apply_builds_board_projects_under_root_only(fake, config):
         assert project["parent_id"] == layout.root_id
         assert project["view_style"] == "board"
         names = [s["name"] for s in fake.find("sections", project_id=project["id"])]
-        assert names == list(config.columns.values())
+        assert names == config.column_names()
     decoy = fake.find("projects", name="Dev fleet", parent_id=None)[0]
     assert decoy["id"] not in layout.project_ids()
 
@@ -54,11 +57,11 @@ def test_apply_is_idempotent(fake, config):
 
 def test_partial_board_only_creates_the_missing_column(fake, config):
     layout = apply_layout(fake, config)
-    blocked = layout.section_id("admin", Step.BLOCKED)
-    del fake.objects["sections"][blocked]
+    needs_you = layout.section_id("admin", Step.REVIEW)
+    del fake.objects["sections"][needs_you]
     fake.calls.clear()
 
-    assert plan_layout(fake, config) == ["create section Admin assistant/Blocked"]
+    assert plan_layout(fake, config) == ["create section Admin assistant/Needs you"]
     apply_layout(fake, config)
     assert fake.calls == [("create", "sections")]
 
@@ -66,3 +69,32 @@ def test_partial_board_only_creates_the_missing_column(fake, config):
 def test_load_layout_refuses_a_missing_board(fake, config):
     with pytest.raises(LayoutMissing, match="manifest board setup --apply"):
         load_layout(fake, config)
+
+
+def test_steps_that_share_a_column_share_its_section(layout):
+    assert layout.section_id("dev", Step.PLANNING) == layout.section_id(
+        "dev", Step.WORKING
+    )
+    needs_you = layout.section_id("dev", Step.BLOCKED)
+    assert needs_you == layout.section_id("dev", Step.REVIEW)
+    assert layout.step_of(needs_you) is Step.REVIEW
+    assert layout.step_of(layout.section_id("dev", Step.PLANNING)) is Step.WORKING
+
+
+def test_needs_you_filter_is_planned_then_created_once(fake, config):
+    planned = plan_filter(fake, config)
+
+    assert planned == ["create filter 'Agents: Needs you' (##Agents & /Needs you)"]
+    assert fake.calls == []
+    assert ensure_filter(fake, config) is True
+    assert fake.find("filters", name="Agents: Needs you")[0]["query"] == (
+        "##Agents & /Needs you"
+    )
+    assert ensure_filter(fake, config) is False
+    assert plan_filter(fake, config) == []
+
+
+def test_a_missing_filter_never_blocks_loading_the_board(fake, config):
+    apply_layout(fake, config)
+
+    assert load_layout(fake, config).project_ids()

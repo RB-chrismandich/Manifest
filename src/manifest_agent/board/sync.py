@@ -6,7 +6,12 @@ Push rules
     * A card is only moved when the agent reports a *new* step. If the human
       dragged the card since, that move stands until the agent reports again,
       so sync never fights a person's drag.
+    * Several steps can share a column (planning and working both sit in
+      Working); a new step in the same column is recorded without a move.
     * Content, description, and labels are rewritten only when they changed.
+    * A card that has sat in Done for ``done_archive_hours`` is checked off by
+      :meth:`BoardSync.archive_done`, so boards stay short. That close is the
+      bot's own and never comes back as an archive directive.
 
 Pull rules
     * A card in a different column than last seen -> a move directive.
@@ -44,6 +49,10 @@ class SyncReport:
     moved: list[str] = field(default_factory=list)
     updated: list[str] = field(default_factory=list)
     labels_created: list[str] = field(default_factory=list)
+    archived: list[str] = field(default_factory=list)
+    handed_off: list[str] = field(default_factory=list)
+    gtd_closed: list[str] = field(default_factory=list)
+    gtd_returned: list[str] = field(default_factory=list)
     directives: list[Directive] = field(default_factory=list)
 
     def to_dict(self) -> dict:
@@ -51,6 +60,10 @@ class SyncReport:
             "created": self.created,
             "moved": self.moved,
             "updated": self.updated,
+            "archived": self.archived,
+            "handed_off": self.handed_off,
+            "gtd_closed": self.gtd_closed,
+            "gtd_returned": self.gtd_returned,
             "labels_created": self.labels_created,
             "directives": [d.to_dict() for d in self.directives],
         }
@@ -66,25 +79,30 @@ class BoardSync:
 
     # -- push ---------------------------------------------------------------
 
-    def push(self, state: LedgerState, report: SyncReport | None = None) -> SyncReport:
+    def push(
+        self,
+        state: LedgerState,
+        report: SyncReport | None = None,
+        now: float | None = None,
+    ) -> SyncReport:
         report = report or SyncReport()
+        stamp = now if now is not None else time.time()
         needed = {
             label
             for item in state.items.values()
-            for label in self.config.labels_for(item.device, item.harness)
+            for label in card_payload(self.config, item)["labels"]
         }
         report.labels_created = ensure_labels(self.client, self.layout, sorted(needed))
         for item in state.items.values():
             card = state.cards.get(item.item_id)
             if card is None:
-                state.cards[item.item_id] = self._create(item)
+                state.cards[item.item_id] = self._create(item, stamp)
                 report.created.append(item.item_id)
                 continue
             if card.completed:
                 continue
             self._guard(card)
-            if item.step.value != card.pushed_step:
-                self._move(item, card)
+            if item.step.value != card.pushed_step and self._move(item, card, stamp):
                 report.moved.append(item.item_id)
             if card_digest(self.config, item) != card.pushed_digest:
                 self.client.update_task(card.task_id, card_payload(self.config, item))
@@ -92,29 +110,39 @@ class BoardSync:
                 report.updated.append(item.item_id)
         return report
 
-    def _create(self, item: WorkItem) -> CardLink:
+    def _create(self, item: WorkItem, now: float) -> CardLink:
         project_id = self.layout.projects[self.config.workstream(item.workstream).key]
+        section = self._section(item)
         payload = {
             **card_payload(self.config, item),
             "project_id": project_id,
-            "section_id": self._section(item),
+            "section_id": section,
         }
         task = self.client.create_object("tasks", payload)
+        head = self.layout.step_of(section) or item.step
         return CardLink(
             task_id=str(task["id"]),
             project_id=project_id,
-            section_step=item.step.value,
+            section_step=head.value,
             pushed_step=item.step.value,
             pushed_digest=card_digest(self.config, item),
+            done_since=now if head is Step.DONE else None,
         )
 
-    def _move(self, item: WorkItem, card: CardLink) -> None:
-        self.client.move_task(card.task_id, self._section(item))
-        card.project_id = self.layout.projects[
-            self.config.workstream(item.workstream).key
-        ]
+    def _move(self, item: WorkItem, card: CardLink, now: float) -> bool:
+        """Follow a new reported step; True when the card changed column."""
+        key = self.config.workstream(item.workstream).key
+        target = self._section(item)
+        current = self.layout.sections.get((key, Step(card.section_step)))
         card.pushed_step = item.step.value
-        card.section_step = item.step.value
+        if current == target and card.project_id == self.layout.projects[key]:
+            return False
+        self.client.move_task(card.task_id, target)
+        card.project_id = self.layout.projects[key]
+        head = self.layout.step_of(target) or item.step
+        card.section_step = head.value
+        card.done_since = now if head is Step.DONE else None
+        return True
 
     def _section(self, item: WorkItem) -> str:
         key = self.config.workstream(item.workstream).key
@@ -177,6 +205,7 @@ class BoardSync:
         if current is not None and current is not previous:
             found.append(directives.from_move(item_id, previous, current, now=now))
             card.section_step = current.value
+            card.done_since = now if current is Step.DONE else None
         seen = set(card.seen_comment_ids)
         for comment in self.client.list_objects("comments", {"task_id": card.task_id}):
             comment_id = str(comment["id"])
@@ -188,6 +217,31 @@ class BoardSync:
                 continue
             found.append(directives.from_comment(item_id, comment, now=now))
         return found
+
+    # -- tidy ----------------------------------------------------------------
+
+    def archive_done(
+        self,
+        state: LedgerState,
+        report: SyncReport | None = None,
+        now: float | None = None,
+    ) -> SyncReport:
+        """Check off cards that have sat in Done longer than the configured hours."""
+        report = report or SyncReport()
+        hours = self.config.done_archive_hours
+        if hours <= 0:
+            return report
+        stamp = now if now is not None else time.time()
+        for item_id, card in state.cards.items():
+            if card.completed or card.done_since is None:
+                continue
+            if stamp - card.done_since < hours * 3600:
+                continue
+            self._guard(card)
+            self.client.set_task_completed(card.task_id, True)
+            card.completed = True
+            report.archived.append(item_id)
+        return report
 
     # -- comments from agents -------------------------------------------------
 
@@ -216,7 +270,7 @@ def card_payload(config: BoardConfig, item: WorkItem) -> dict:
     return {
         "content": item.title,
         "description": description,
-        "labels": config.labels_for(item.device, item.harness),
+        "labels": config.labels_for(item.device, item.harness, item.step),
     }
 
 

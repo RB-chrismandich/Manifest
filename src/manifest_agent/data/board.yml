@@ -23,27 +23,57 @@ workstreams:
   - key: family
     name: Family and home        # gifts, school notes, house follow-ups
   - key: maker
-    name: Maker builds           # hardware projects: parts, configs, bench tests
+    name: Maker builds           # hardware: parts, configs, bench tests
   - key: reefbytes
     name: ReefBytes ops          # partner updates, filings, finance admin
 
 default_workstream: dev
 
-# Kanban columns: step -> Todoist section name, in board order.
+# Kanban columns: step -> Todoist section name. Steps that share a name share
+# a column, so agents can report any step while the board stays at four
+# columns. Board order is the order in which each name first appears.
 columns:
-  queued: Queued
-  planning: Planning
+  queued: Up next
+  planning: Working
   working: Working
-  review: Needs review
-  blocked: Blocked
+  review: Needs you
+  blocked: Needs you     # blocked cards also get the blocked label
   done: Done
 
 # Labels added to every card. Device and harness labels are generated as
 # <prefix><slug>, e.g. device-mac-studio, harness-claude-code.
 labels:
   agent: agent
+  blocked: blocked  # added while a card is blocked; "" turns it off
   device_prefix: device-
   harness_prefix: harness-
+
+# One saved Todoist filter across every board that shows only the cards in the
+# Needs you column, so there is one place to look. "" skips creating it.
+# (Todoist's free plan allows 3 filters.)
+needs_you_filter: "Agents: Needs you"
+
+# Cards sitting in Done are checked off (archived) after this many hours so the
+# boards stay short. 0 keeps Done cards until you check them off yourself.
+done_archive_hours: 24
+
+# GTD handoff: put the agent label on a task in any of your own projects and
+# it is handed to an agent. Manifest adds waiting_label to that task (so it
+# shows in your Waiting for filter), queues a card on the matching board, and
+# checks your task off when the agent's card reaches Done. If the card is
+# cancelled or checked off before Done, the task comes back to you: Manifest
+# takes off the labels it added and the agent label.
+# Only tasks outside the board carrying the agent label are read, and only
+# those tasks are ever changed. Tasks already labelled waiting_label are
+# skipped (someone else already holds them).
+handoff:
+  enabled: true
+  waiting_label: waiting
+  # Only this device takes new handoffs ("" = any device that runs sync).
+  device: ""
+  # Your project name -> workstream key. Sub-projects follow their parent.
+  # Unlisted projects use a workstream whose name matches, else the default.
+  projects: {}
 
 # Comments posted by Manifest start with this marker; pull ignores them so an
 # agent never steers itself. Human comments are everything else.

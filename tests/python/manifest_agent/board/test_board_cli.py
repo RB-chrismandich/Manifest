@@ -105,3 +105,38 @@ def test_sync_before_setup_explains_what_to_run(xdg, fake, monkeypatch):
 
     assert result.exit_code != 0
     assert "manifest board setup --apply" in result.output
+
+
+def test_setup_creates_the_needs_you_filter_and_sync_takes_handoffs(run, fake):
+    assert "create filter 'Agents: Needs you'" in run("setup")
+    run("setup", "--apply")
+    assert fake.find("filters", name="Agents: Needs you")
+    assert "board is up to date" in run("setup")
+
+    home = fake.find("projects", name="Home & Family")[0]["id"]
+    task = fake.seed(
+        "tasks", content="Book a plumber", project_id=home, labels=["agent"]
+    )
+    output = run("sync")
+
+    assert f"handed off to an agent: gtd-{task['id']}" in output
+    assert task["labels"] == ["agent", "waiting"]
+    status = json.loads(run("status", "--json"))
+    assert status["items"][0]["column"] == "Up next"
+
+
+def test_a_filter_the_plan_cannot_hold_does_not_fail_setup(run, fake, monkeypatch):
+    from manifest_agent.board.todoist import TodoistError
+
+    original = fake.create_object
+
+    def refuse_filters(kind, payload):
+        if kind == "filters":
+            raise TodoistError("sync filter_add: maximum number of filters")
+        return original(kind, payload)
+
+    monkeypatch.setattr(fake, "create_object", refuse_filters)
+    output = run("setup", "--apply")
+
+    assert "Needs you filter was not" in output
+    assert fake.find("projects", name="Agents")

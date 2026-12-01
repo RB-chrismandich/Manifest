@@ -17,7 +17,15 @@ class FakeTodoist:
     def __init__(self) -> None:
         self._ids = itertools.count(100)
         self.objects: dict[str, dict[str, dict[str, Any]]] = {
-            kind: {} for kind in ("projects", "sections", "labels", "tasks", "comments")
+            kind: {}
+            for kind in (
+                "projects",
+                "sections",
+                "labels",
+                "tasks",
+                "comments",
+                "filters",
+            )
         }
         self.calls: list[tuple[str, str]] = []
 
@@ -53,6 +61,9 @@ class FakeTodoist:
         if kind == "tasks":
             rows = [row for row in rows if not row.get("checked")]
         for key, value in (params or {}).items():
+            if key == "label":
+                rows = [row for row in rows if value in (row.get("labels") or [])]
+                continue
             rows = [row for row in rows if str(row.get(key)) == str(value)]
         return [dict(row) for row in rows]
 

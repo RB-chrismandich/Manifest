@@ -7,12 +7,16 @@
   jobs are imported automatically; `manifest board sync` mirrors items onto one
   board project per workstream (Dev fleet, Admin assistant, Projects, Wishlist,
   Research desk, Family and home, Maker builds, ReefBytes ops) under a single
-  `Agents` root, with columns for each step and labels for device
-  and harness. Moves, completions, and comments (`/cancel`, `/archive`,
+  `Agents` root, with four columns (Up next, Working, Needs you, Done), a
+  `blocked` label, and labels for device and harness. Setup saves one
+  "Agents: Needs you" filter across all boards, and Done cards are checked off
+  after 24 hours. Moves, completions, and comments (`/cancel`, `/archive`,
   `/move-on`, `/review <harness>`, `/retry`, `/pause`, or free-text steering)
-  come back as directives agents read from `manifest board inbox`. Setup and
-  sync have plan/dry-run modes, and nothing outside the board root is touched.
-  See `docs/BOARD.md`.
+  come back as directives agents read from `manifest board inbox`. Putting the
+  `agent` label on a task in your own projects hands it off: it gets a card,
+  your `waiting` label, and is checked off when the card reaches Done. Setup
+  and sync have plan/dry-run modes; outside the board root only handed-off
+  tasks are read or changed. See `docs/BOARD.md`.
 
 - Make harness removal complete and durable. Cursor now records ownership of
   the canonical `manifest` marketplace and the `manifest-<name>` MCP entries it
