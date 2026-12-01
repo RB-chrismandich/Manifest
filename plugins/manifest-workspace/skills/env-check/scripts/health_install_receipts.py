@@ -263,14 +263,11 @@ def _validate_receipt_files(files: object, runtime_root: Path) -> None:
         raise InstallError(
             "health installation manifest has an invalid runtime inventory"
         )
-    file_keys = set(files)
-    retired_keys = file_keys & RETIRED_RUNTIME_SOURCES
-    runtime_keys = file_keys - RETIRED_RUNTIME_SOURCES
+    # Retired rows may be present; any other key must be a current runtime source.
+    runtime_keys = set(files) - RETIRED_RUNTIME_SOURCES
     missing_runtime_keys = set(RUNTIME_SOURCES) - runtime_keys
-    valid_keys = (
-        retired_keys <= RETIRED_RUNTIME_SOURCES
-        and runtime_keys <= set(RUNTIME_SOURCES)
-        and missing_runtime_keys <= _SPLIT_RUNTIME_EXEMPT
+    valid_keys = runtime_keys <= set(RUNTIME_SOURCES) and (
+        missing_runtime_keys <= _SPLIT_RUNTIME_EXEMPT
     )
     if not valid_keys:
         raise InstallError(
