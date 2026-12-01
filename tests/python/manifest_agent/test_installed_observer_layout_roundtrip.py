@@ -1,6 +1,8 @@
 """Archived adapter layout round-trip scenarios."""
 
+from manifest_agent.adapters.cursor import CursorAdapter
 from manifest_agent.observer_runtime_identity import bundle_tree_sha256
+from manifest_agent.process import CommandRunner
 from tests.python.manifest_agent._installed_observer_fixtures import (
     HARNESSES,
     Path,
@@ -266,7 +268,16 @@ def _configure_non_omp_adapter(native, desired, environment, tmp_path, harness):
                     )
                 response["stdout"] = json.dumps(rows)
     environment["HARNESS_STUB_RESPONSES"] = json.dumps(responses)
-    return desired, environment, native._adapter(harness, environment), marketplace_root
+    if harness == "cursor":
+        adapter = CursorAdapter(
+            repository_url=desired.repository_url,
+            runner=CommandRunner(),
+            which=lambda name: shutil.which(name, path=environment["PATH"]),
+            env=environment,
+        )
+    else:
+        adapter = native._adapter(harness, environment)
+    return desired, environment, adapter, marketplace_root
 
 
 def _configure_codex_responses(desired, responses, tmp_path):
