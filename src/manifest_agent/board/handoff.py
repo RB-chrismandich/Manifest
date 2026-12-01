@@ -29,6 +29,13 @@ from manifest_agent.board.sync import SyncReport, no_checkpoint
 from manifest_agent.board.todoist import TodoistClient
 
 ITEM_PREFIX = "gtd-"
+# Two devices that both take new handoffs can each queue a card for the same
+# task, and per-card claims would then let two agents do it. So exactly one
+# device, named in board.yml (which every device shares), takes them.
+NO_INTAKE_DEVICE = (
+    "GTD handoff intake is off: set handoff.device in board.yml to the one "
+    "device that takes new handoffs"
+)
 _TITLE_LIMIT = 120
 
 
@@ -55,7 +62,9 @@ class GtdHandoff:
         """Queue a card for every newly labelled task and mark the task waiting."""
         report = report or SyncReport()
         wanted = self.config.handoff.device
-        if not self.enabled or (wanted and wanted != self.config.device):
+        if self.enabled and not wanted:
+            report.notices.append(NO_INTAKE_DEVICE)
+        if not self.enabled or wanted != self.config.device:
             return report
         self._retry_labels(state)
         candidates = [

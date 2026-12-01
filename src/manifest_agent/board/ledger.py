@@ -78,6 +78,8 @@ class LedgerState:
     acked: dict[str, dict[str, Any]] = field(default_factory=dict)  # id -> by/at
     # directive ids whose receipt comment is posted on the card
     receipts: list[str] = field(default_factory=list)
+    # spool entry names already applied to this state; see reports.locked
+    spool_applied: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -90,6 +92,7 @@ class LedgerState:
             "deliveries": dict(self.deliveries),
             "acked": dict(self.acked),
             "receipts": list(self.receipts),
+            "spool_applied": list(self.spool_applied),
         }
 
     @classmethod
@@ -116,6 +119,7 @@ class LedgerState:
             deliveries=dict(data.get("deliveries", {})),
             acked=dict(data.get("acked", {})),
             receipts=list(data.get("receipts", [])),
+            spool_applied=list(data.get("spool_applied", [])),
         )
 
     def add_directive(self, directive: Directive) -> bool:

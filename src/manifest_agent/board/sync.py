@@ -66,6 +66,7 @@ class SyncReport:
     gtd_closed: list[str] = field(default_factory=list)
     gtd_returned: list[str] = field(default_factory=list)
     directives: list[Directive] = field(default_factory=list)
+    notices: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return {
@@ -78,6 +79,7 @@ class SyncReport:
             "gtd_returned": self.gtd_returned,
             "labels_created": self.labels_created,
             "directives": [d.to_dict() for d in self.directives],
+            "notices": self.notices,
         }
 
 

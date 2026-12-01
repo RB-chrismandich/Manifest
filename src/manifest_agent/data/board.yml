@@ -69,7 +69,9 @@ done_archive_hours: 24
 handoff:
   enabled: true
   waiting_label: waiting
-  # Only this device takes new handoffs ("" = any device that runs sync).
+  # The one device that takes new handoffs. Required: intake stays off until
+  # it is set, because two devices taking the same task would each queue a
+  # card for it. Every device still closes and returns its own handoffs.
   device: ""
   # Your project name -> workstream key. Sub-projects follow their parent.
   # Unlisted projects use a workstream whose name matches, else the default.

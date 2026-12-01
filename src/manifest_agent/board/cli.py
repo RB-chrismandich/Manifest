@@ -167,6 +167,7 @@ def sync(
         *(f"handed back to you: {i}" for i in report_.gtd_returned),
         *(f"would {entry}" for entry in writes),
         *(_directive_line(d) for d in report_.directives),
+        *(f"note: {notice}" for notice in report_.notices),
     ]
     _emit({**report_.to_dict(), "dry_run": dry_run, "writes": writes}, as_json, lines)
 

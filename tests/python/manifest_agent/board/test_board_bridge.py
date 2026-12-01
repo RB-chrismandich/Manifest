@@ -28,6 +28,7 @@ from manifest_agent.board.bridge_http import (
 from manifest_agent.board.config import load_config
 from manifest_agent.board.ledger import Ledger
 from manifest_agent.cli import cli
+from tests.python.manifest_agent.board._cli import stdout_runner
 
 PUBLIC = "https://board.example.test"
 CHATGPT = "https://chatgpt.com/connector_platform_oauth_redirect"
@@ -204,7 +205,7 @@ def test_directive_reaches_the_owning_device_on_sync(local, token, board):
         out["isError"] is False
         and out["structuredContent"]["posted"] == "/cancel wrong repo"
     )
-    result = CliRunner().invoke(cli, ["board", "sync", "--json"])
+    result = stdout_runner().invoke(cli, ["board", "sync", "--json"])
     (directive,) = json.loads(result.stdout)["directives"]
     assert (directive["item_id"], directive["action"]) == ("a", "cancel")
 
@@ -404,7 +405,7 @@ def test_serve_refuses_unsafe_setups(xdg):
 
 
 def test_token_command_prints_once_and_stores_a_hash(xdg):
-    result = CliRunner().invoke(cli, ["board", "bridge", "token"])
+    result = stdout_runner().invoke(cli, ["board", "bridge", "token"])
     value = result.stdout.strip()
     assert (
         value.startswith("mbs_") and value not in auth.bridge_state_path().read_text()

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import sys
 import time
 from dataclasses import dataclass
@@ -27,9 +28,23 @@ from typing import Any
 
 from manifest_agent.board.config import BoardConfig
 from manifest_agent.board.ledger import Ledger
+from manifest_agent.board.locking import LockBusy
 from manifest_agent.board.model import Step
-from manifest_agent.board.reports import record, session_item_id
-from manifest_agent.board.routing import due, render, stop_directive
+from manifest_agent.board.reports import (
+    HOOK_LOCK_SECONDS,
+    locked,
+    preview,
+    record,
+    session_item_id,
+)
+from manifest_agent.board.routing import (
+    due,
+    for_session,
+    mark_delivered,
+    owner_of,
+    render,
+    stop_directive,
+)
 
 CONTEXT_CAP = 9000  # Claude Code caps injected context at 10,000 characters
 STDIN_SECONDS = 5.0
@@ -138,24 +153,77 @@ def _report(
 def _directives_text(
     ledger: Ledger, config: BoardConfig, spec: ClientSpec, session: str, event: str
 ) -> str:
-    now = time.time()
-    shown = due(ledger.read(), spec.harness, session, now, fresh_start=event == "start")
-    if not shown:
-        return ""
-    ids = [d.directive_id for d in shown]
-    record(ledger, config, "delivered", {"ids": ids, "session": session, "at": now})
-    return render(shown)[:CONTEXT_CAP]
+    """Select and reserve this session's directives in one ledger transaction.
+
+    A directive addressed to a harness rather than one session (a peer review,
+    or an item no hook owns) goes to the first session to reserve it. When
+    the ledger stays busy, only directives owned by this very session are
+    shown, with their delivery spooled; harness-wide ones wait for the lock,
+    so two sessions never both receive one.
+    """
+    now, fresh = time.time(), event == "start"
+    try:
+        with locked(ledger, config, HOOK_LOCK_SECONDS) as state:
+            shown = due(state, spec.harness, session, now, fresh_start=fresh)
+            mark_delivered(state, shown, session, now)
+    except LockBusy:
+        state = preview(ledger, config)
+        shown = [
+            directive
+            for directive in due(state, spec.harness, session, now, fresh_start=fresh)
+            if (owner := owner_of(state, directive)) and owner.session == session
+        ]
+        if shown:
+            ids = [d.directive_id for d in shown]
+            payload = {"ids": ids, "session": session, "at": now}
+            record(ledger, config, "delivered", payload, timeout=0)
+    return render(shown)[:CONTEXT_CAP] if shown else ""
 
 
-def _tool_reply(ledger: Ledger, spec: ClientSpec, payload: dict) -> dict | None:
+def is_ack_command(payload: dict, pending: set[str]) -> bool:
+    """True for a Bash call that only acknowledges this session's directives.
+
+    The command must be exactly ``manifest board ack <id>... [--by <name>]``
+    in canonical shell quoting (so no operator, substitution, redirect or
+    second command can ride along), and every id must be pending for the
+    session. Anything else stays refused while a stop is pending.
+    """
+    if payload.get("tool_name") != "Bash":
+        return False
+    command = (payload.get("tool_input") or {}).get("command")
+    if not isinstance(command, str):
+        return False
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return False
+    if shlex.join(words) != command.strip() or words[:3] != [
+        "manifest",
+        "board",
+        "ack",
+    ]:
+        return False
+    ids = words[3:]
+    if len(ids) >= 2 and ids[-2] == "--by":
+        ids = ids[:-2]
+    return bool(ids) and set(ids) <= pending
+
+
+def _tool_reply(
+    ledger: Ledger, config: BoardConfig, spec: ClientSpec, payload: dict
+) -> dict | None:
     session = str(payload.get(spec.session_key) or "")
-    directive = stop_directive(ledger.read(), spec.harness, session)
+    state = preview(ledger, config)  # includes acks spooled while sync runs
+    directive = stop_directive(state, spec.harness, session)
     if directive is None:
+        return None
+    pending = {d.directive_id for d in for_session(state, spec.harness, session)}
+    if is_ack_command(payload, pending):
         return None
     reason = (
         f"Stopped from the Todoist agent board ({directive.action.value}, "
         f"{directive.directive_id}). Do not continue the task. Tell the user, "
-        f"then run: manifest board ack {directive.directive_id}"
+        f"then run: manifest board ack {shlex.quote(directive.directive_id)}"
     )
     return {
         "hookSpecificOutput": {
@@ -171,7 +239,8 @@ def reply_for(spec: ClientSpec, native: str, event: str, context: str) -> dict |
     if spec.reply == "antigravity":
         if not context:
             return None
-        return {"injectSteps": [{"type": "systemMessage", "systemMessage": context}]}
+        # Documented step shape: {"systemMessage": {"systemMessage": text}}
+        return {"injectSteps": [{"systemMessage": {"systemMessage": context}}]}
     if context and event in {"start", "prompt"}:
         return {
             "hookSpecificOutput": {
@@ -190,7 +259,7 @@ def handle(
     spec = CLIENTS[client]
     event = spec.events[native]
     if event == "tool":
-        return _tool_reply(ledger, spec, payload)
+        return _tool_reply(ledger, config, spec, payload)
     _item, session = _report(ledger, config, spec, payload, event)
     context = ""
     if event in {"start", "prompt"}:

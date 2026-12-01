@@ -35,7 +35,8 @@
   MCP-capable CLIs over Streamable HTTP, with static tokens or a one-owner
   OAuth 2.1 server, keeping the Todoist token server-side. `manifest board
   smoke --apply` runs a live check in a throwaway project and deletes it. See
-  `docs/BOARD_AGENTS.md` for the compatibility matrix.
+  `docs/BOARD_AGENTS.md` for the compatibility matrix. GTD handoff intake now
+  needs `handoff.device` set to the one device that takes new handoffs.
 
 - Make harness removal complete and durable. Cursor now records ownership of
   the canonical `manifest` marketplace and the `manifest-<name>` MCP entries it

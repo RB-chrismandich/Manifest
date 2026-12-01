@@ -93,16 +93,40 @@ def _apply(state: LedgerState, config: BoardConfig, entry: dict[str, Any]) -> No
         mark_delivered(state, shown, payload.get("session"), float(payload["at"]))
 
 
+def preview(ledger: Ledger, config: BoardConfig) -> LedgerState:
+    """The ledger as the next writer will see it, read without the lock."""
+    state = ledger.read()
+    done = set(state.spool_applied)
+    for path, entry in spool_for(ledger).pending():
+        if path.name not in done:
+            _apply(state, config, entry)
+    return state
+
+
 @contextmanager
 def locked(
     ledger: Ledger, config: BoardConfig, timeout: float | None = None
 ) -> Iterator[LedgerState]:
-    """A ledger transaction that first applies the spool, oldest first."""
+    """A ledger transaction that first applies the spool, oldest first.
+
+    Each applied entry's name is stored in the ledger with the change it
+    made, so the entry is consumed exactly when that ledger is written: by
+    the final write, or by any checkpoint before a failure. Files are deleted
+    after the lock is released; until then, and after a crash, a writer that
+    finds a file whose name the ledger already holds skips it instead of
+    replaying it over newer state.
+    """
     spool = spool_for(ledger)
     with ledger.transaction(timeout) as state:
         entries = spool.pending()
-        for _path, entry in entries:
+        present = {path.name for path, _entry in entries}
+        consumed = [name for name in state.spool_applied if name in present]
+        state.spool_applied = consumed  # names whose files are gone are done
+        for path, entry in entries:
+            if path.name in consumed:
+                continue
             _apply(state, config, entry)
+            state.spool_applied.append(path.name)
         yield state
     Spool.discard([path for path, _entry in entries])
 
@@ -120,10 +144,8 @@ def record(
     raises ``ValueError`` either way, so a bad call is never spooled.
     """
     if kind == "report":  # validate against what the ledger will hold
-        preview = ledger.read()
-        for _path, entry in spool_for(ledger).pending():
-            _apply(preview, config, entry)
-        apply_report(preview, config, payload["item_id"], payload["fields"])
+        state = preview(ledger, config)
+        apply_report(state, config, payload["item_id"], payload["fields"])
     try:
         with locked(ledger, config, timeout) as state:
             _apply(state, config, {"kind": kind, "payload": payload})

@@ -178,8 +178,14 @@ handoff:
   projects:
     Errands: admin
     Side projects: maker
-  device: mac-studio   # optional: only this machine takes new handoffs
+  device: mac-studio   # required: the one machine that takes new handoffs
 ```
+
+`device` is required. Until it names a device, no device takes new handoffs
+and `sync` says so. One intake device means one card per task: if two machines
+both read a newly labelled task before either marked it waiting, each would
+queue a card, and two agents could then claim and do the same task. Every
+device still checks off or hands back the handoffs it already took.
 
 Turn it off with `handoff: {enabled: false}`.
 

@@ -7,7 +7,6 @@ import json
 import threading
 
 import pytest
-from click.testing import CliRunner
 
 import manifest_agent.board.cli as board_cli
 from manifest_agent.board.config import load_config
@@ -18,16 +17,17 @@ from manifest_agent.board.model import Action, Directive
 from manifest_agent.board.reports import locked, record, session_item_id, spool_for
 from manifest_agent.board.routing import REDELIVER_SECONDS, due, mark_delivered
 from manifest_agent.cli import cli
+from tests.python.manifest_agent.board._cli import stdout_runner
 
 
 @pytest.fixture
 def run(xdg, fake, monkeypatch):
     monkeypatch.setattr(board_cli, "client_factory", lambda: fake)
-    runner = CliRunner()
+    runner = stdout_runner()
 
     def invoke(*args, stdin=None, code=0):
         result = runner.invoke(cli, ["board", *args], input=stdin)
-        assert result.exit_code == code, result.output
+        assert result.exit_code == code, (result.stdout, result.stderr)
         return result.stdout
 
     return invoke
@@ -128,8 +128,12 @@ def test_antigravity_injects_a_system_step(xdg):
     _hook("antigravity", "SessionStart", payload)
     _queue(session_item_id("antigravity", "Mac Studio", "c1"), text="hi")
     reply = _hook("antigravity", "PreInvocation", payload)
-    step = reply["injectSteps"][0]
-    assert step["type"] == "systemMessage" and "hi" in step["systemMessage"]
+    # The documented step shape (Antigravity hooks docs, PreInvocation and
+    # SessionStart examples); checked against the docs, not a live client.
+    (step,) = reply["injectSteps"]
+    assert set(step) == {"systemMessage"}
+    assert set(step["systemMessage"]) == {"systemMessage"}
+    assert "hi" in step["systemMessage"]["systemMessage"]
 
 
 def test_codex_stop_always_prints_json(xdg):

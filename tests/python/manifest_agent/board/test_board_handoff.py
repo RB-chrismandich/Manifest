@@ -18,6 +18,7 @@ def gtd_config(config):
     handoff = HandoffConfig(
         enabled=True,
         waiting_label="waiting",
+        device=config.device,
         projects={"Home & Family": "family", "Builds": "maker"},
     )
     return replace(config, handoff=handoff)

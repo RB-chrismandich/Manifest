@@ -21,7 +21,6 @@ import json
 import sys
 import time
 import urllib.parse
-from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -29,14 +28,18 @@ from typing import Any
 
 from manifest_agent.board import bridge_auth as auth
 from manifest_agent.board import bridge_tools
+from manifest_agent.board.bridge_auth import (  # noqa: F401  (re-exported)
+    FAILED_LOGINS,
+    HASHING_AT_ONCE,
+    LOCKOUT_SECONDS,
+    LoginGate,
+)
 from manifest_agent.board.config import BoardConfig
 from manifest_agent.board.structure import LayoutMissing, load_layout
 from manifest_agent.board.todoist import TodoistClient, TodoistError
 
 VERSIONS = ("2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26")
 MAX_BODY = 1 << 20
-FAILED_LOGINS = 5
-LOCKOUT_SECONDS = 600
 PRM_PATH = "/.well-known/oauth-protected-resource"
 AS_PATH = "/.well-known/oauth-authorization-server"
 
@@ -120,7 +123,7 @@ class Bridge:
             config,
         )
         self.port = settings.port
-        self._failures: deque[float] = deque()
+        self.logins = LoginGate()
 
     @property
     def base(self) -> str:
@@ -254,7 +257,11 @@ class Bridge:
                 self.settings.loopback_redirects,
             )
         except auth.AuthError as error:
-            return _json(400, {"error": error.code, "error_description": str(error)})
+            status, extra = (
+                (429, {"Retry-After": "600"}) if error.code == auth.BUSY else (400, {})
+            )
+            body = {"error": error.code, "error_description": str(error)}
+            return _json(status, body, **extra)
         except ValueError as error:
             return _json(
                 400,
@@ -297,13 +304,12 @@ class Bridge:
         name = str(client.get("client_name") or "A client")
         if not submitted:
             return _login_page(params, request, name, "")
-        now = time.time()
-        while self._failures and now - self._failures[0] > LOCKOUT_SECONDS:
-            self._failures.popleft()
-        if len(self._failures) >= FAILED_LOGINS:
+        verdict = self.logins.check(
+            lambda: auth.passphrase_ok(self.store, params.get("passphrase", ""))
+        )
+        if verdict is None:
             return _page(429, "Locked", "Too many wrong passphrases. Try again later.")
-        if not auth.passphrase_ok(self.store, params.get("passphrase", "")):
-            self._failures.append(now)
+        if not verdict:
             return _login_page(params, request, name, "That passphrase is not right.")
         code = auth.issue_code(self.store, request)
         query = {"code": code, "iss": self.base}

@@ -23,6 +23,7 @@ Offline
 
 from __future__ import annotations
 
+import shlex
 from dataclasses import dataclass
 
 from manifest_agent.board.ledger import LedgerState
@@ -123,6 +124,6 @@ def render(directives: list[Directive]) -> str:
             f"- [{directive.directive_id}] {directive.action.value}"
             f"{': ' + detail if detail else ''}"
         )
-    ids = " ".join(d.directive_id for d in directives)
+    ids = " ".join(shlex.quote(d.directive_id) for d in directives)
     lines.append(f"When handled, run: manifest board ack {ids}")
     return "\n".join(lines)

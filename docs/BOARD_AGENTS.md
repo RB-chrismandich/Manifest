@@ -104,14 +104,25 @@ manifest board ack comment:1234 --by "$SESSION"
   `--session` and `--harness` with this device. Device and harness are on the
   card's footer and labels.
 - **Delivery**: a directive goes to the session that owns the card. A
-  `/review <harness>` goes to the first session of that harness to see it.
+  `/review <harness>` goes to the first session of that harness to reserve it:
+  choosing and reserving happen in one ledger transaction, so two sessions
+  never both get it. While the ledger is busy, a hook still shows the
+  session its own directives but holds back `/review` and other
+  harness-wide requests until the lock is free.
 - **Redelivery**: an unacknowledged directive is shown again when its session
   starts again, and again after 30 minutes. An unclaimed `/review` goes to
   another session of that harness after 30 minutes.
 - **Ack**: `ack` is idempotent and logged with who acknowledged it.
 - **Offline**: `report` and `ack` never touch the network. If the ledger is
   busy they go to a spool (`~/.local/state/manifest/board/spool/`), and the next
-  writer applies the spool in order. Sync pushes when the network is back.
+  writer applies the spool in order. Each applied entry is recorded in the
+  ledger in the same write as its change, so an entry is never applied twice,
+  even when a writer stops before deleting the file. Sync pushes when the
+  network is back.
+- **Stopped sessions**: while a `/cancel` or `/pause` is pending, Claude Code's
+  PreToolUse hook refuses every tool call except one Bash call that is exactly
+  `manifest board ack <id>...` (optionally `--by <name>`) for directives
+  pending for that session, so the session can acknowledge and resume.
 
 ## Periodic sync
 
@@ -248,7 +259,16 @@ Built-in safeguards:
 - PKCE S256 is required; codes last five minutes and are used up by the first
   attempt; access tokens last an hour; refresh tokens rotate, and reuse of an
   old one revokes the grant.
-- Five wrong passphrases lock sign-in for ten minutes.
+- Five wrong passphrases lock sign-in for ten minutes. Each sign-in reserves
+  one of the five attempts before its passphrase is checked, so concurrent
+  requests cannot get past the limit, and at most two passphrase checks run
+  at once.
+- Registration is open, as dynamic registration requires, but limited: ten
+  registrations per ten minutes, ten clients never signed in to, fifty
+  clients in all. Further registrations get 429. A client you have signed in
+  through is never removed to make room; one never signed in to is dropped
+  after an hour. A registration flood can delay connecting a new client by
+  up to an hour, but it cannot disconnect one you already use.
 - Tokens, codes and the passphrase are stored only as hashes, in
   `~/.local/state/manifest/bridge.json` (mode 600).
 - `manifest board bridge revoke --all` drops every token and client.

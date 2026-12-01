@@ -19,7 +19,9 @@ def xdg(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.delenv("TODOIST_API_TOKEN", raising=False)
     config_dir = tmp_path / "config" / "manifest"
     config_dir.mkdir(parents=True)
-    (config_dir / "board.yml").write_text("device: Mac Studio\n", "utf-8")
+    (config_dir / "board.yml").write_text(
+        "device: Mac Studio\nhandoff:\n  device: Mac Studio\n", "utf-8"
+    )
     return tmp_path
 
 

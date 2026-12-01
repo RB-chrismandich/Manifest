@@ -30,6 +30,7 @@ import secrets
 import stat
 import threading
 import time
+from collections import deque
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
@@ -42,7 +43,15 @@ from manifest_agent.paths import xdg_paths
 CODE_SECONDS = 300
 ACCESS_SECONDS = 3600
 REFRESH_SECONDS = 30 * 24 * 3600
-MAX_CLIENTS = 50
+MAX_CLIENTS = 50  # registered clients kept; new ones are refused beyond it
+MAX_PENDING = 10  # clients registered but never signed in to
+PENDING_SECONDS = 3600  # a client never signed in to is dropped after this
+REGISTRATIONS_PER_WINDOW = 10
+REGISTRATION_WINDOW = 600
+BUSY = "temporarily_unavailable"  # OAuth error code for a refused registration
+FAILED_LOGINS = 5
+LOCKOUT_SECONDS = 600
+HASHING_AT_ONCE = 2  # scrypt runs at a time; each uses about 16 MiB
 SCOPES = (READ, WRITE)
 DEFAULT_REDIRECTS = (
     "https://chatgpt.com/connector_platform_oauth_redirect",
@@ -142,8 +151,16 @@ class BridgeStore:
             for key in [k for k, row in rows.items() if row["expires"] < now]:
                 del rows[key]
         clients = data.get("clients", {})
-        while len(clients) > MAX_CLIENTS:
-            del clients[min(clients, key=lambda cid: clients[cid]["created"])]
+        stale = [
+            cid
+            for cid, row in clients.items()
+            if not row.get("established") and now - row["created"] > PENDING_SECONDS
+        ]
+        for cid in stale:  # never a client the owner has signed in to
+            del clients[cid]
+        data["registrations"] = [
+            at for at in data.get("registrations", []) if now - at < REGISTRATION_WINDOW
+        ]
 
 
 # -- owner secrets ------------------------------------------------------------
@@ -247,6 +264,7 @@ def register_client(
     }
 
     def change(data: dict[str, Any]) -> None:
+        _admit(data, time.time())
         data.setdefault("clients", {})[client["client_id"]] = {
             **client,
             "created": time.time(),
@@ -254,6 +272,26 @@ def register_client(
 
     store.update(change)
     return client
+
+
+def _admit(data: dict[str, Any], now: float) -> None:
+    """Refuse a registration over the limits; nothing is evicted to make room.
+
+    Registration is anonymous, so a flood can only use up the slots for new,
+    never-signed-in clients for an hour. A client becomes established once
+    the owner signs in through it, and established clients are never removed
+    by registrations, only by ``manifest board bridge revoke --all``.
+    """
+    clients = data.get("clients", {})
+    recent = [
+        at for at in data.get("registrations", []) if now - at < REGISTRATION_WINDOW
+    ]
+    pending = [row for row in clients.values() if not row.get("established")]
+    if len(recent) >= REGISTRATIONS_PER_WINDOW:
+        raise AuthError(BUSY, "too many registrations; try again later")
+    if len(pending) >= MAX_PENDING or len(clients) >= MAX_CLIENTS:
+        raise AuthError(BUSY, "no room for another client; try again later")
+    data["registrations"] = [*recent, now]
 
 
 def find_client(store: BridgeStore, client_id: str) -> dict[str, Any] | None:
@@ -272,7 +310,14 @@ class CodeRequest:
 def issue_code(store: BridgeStore, request: CodeRequest) -> str:
     code = "mba_" + secrets.token_urlsafe(24)
     row = {**request.__dict__, "expires": time.time() + CODE_SECONDS}
-    store.update(lambda data: data.setdefault("codes", {}).update({_digest(code): row}))
+
+    def change(data: dict[str, Any]) -> None:
+        data.setdefault("codes", {})[_digest(code)] = row
+        client = data.get("clients", {}).get(request.client_id)
+        if client is not None:
+            client["established"] = True  # the owner signed in through it
+
+    store.update(change)
     return code
 
 
@@ -365,3 +410,43 @@ def _raise_after(outcome: dict | AuthError) -> dict:
 def _trim(used: dict[str, str], limit: int = 500) -> None:
     for key in list(used)[: max(0, len(used) - limit)]:
         del used[key]
+
+
+# -- sign-in attempts -------------------------------------------------------------
+
+
+class LoginGate:
+    """At most ``FAILED_LOGINS`` wrong passphrases per ``LOCKOUT_SECONDS``.
+
+    A sign-in reserves one attempt under a lock before its passphrase is
+    hashed, so concurrent requests cannot all pass the check before any
+    failure is recorded: failures plus attempts in flight never exceed the
+    limit. A correct passphrase gives its reservation back. Hashing itself
+    is limited to ``HASHING_AT_ONCE`` threads, which bounds scrypt's memory.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._hashing = threading.BoundedSemaphore(HASHING_AT_ONCE)
+        self._failures: deque[float] = deque()
+        self._in_flight = 0
+
+    def check(self, verify: Callable[[], bool]) -> bool | None:
+        """``verify()``'s answer, or None when sign-in is locked."""
+        with self._lock:
+            now = time.time()
+            while self._failures and now - self._failures[0] > LOCKOUT_SECONDS:
+                self._failures.popleft()
+            if len(self._failures) + self._in_flight >= FAILED_LOGINS:
+                return None
+            self._in_flight += 1
+        ok = False
+        try:
+            with self._hashing:
+                ok = bool(verify())
+        finally:
+            with self._lock:
+                self._in_flight -= 1
+                if not ok:
+                    self._failures.append(time.time())
+        return ok
