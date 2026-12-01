@@ -1371,9 +1371,19 @@ jobs:
           set -euo pipefail
           mkdir -p "${RUNNER_TEMP}/shadow-results"
           for group in structure lint test security package; do
-            gh run download "${GITHUB_RUN_ID}" \
-              --name "shadow-receipt-${group}-${GITHUB_RUN_ATTEMPT}" \
-              --dir "${RUNNER_TEMP}/shadow-results"
+            downloaded=false
+            for attempt in $(seq "${GITHUB_RUN_ATTEMPT}" -1 1); do
+              if gh run download "${GITHUB_RUN_ID}" \
+                --name "shadow-receipt-${group}-${attempt}" \
+                --dir "${RUNNER_TEMP}/shadow-results"; then
+                downloaded=true
+                break
+              fi
+            done
+            if [ "${downloaded}" != true ]; then
+              echo "missing shadow receipt artifact for ${group}" >&2
+              exit 1
+            fi
           done
 
       - name: Aggregate shared checks

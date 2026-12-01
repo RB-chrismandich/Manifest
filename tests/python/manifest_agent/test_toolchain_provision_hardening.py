@@ -3,6 +3,8 @@ from __future__ import annotations
 import hashlib
 import io
 import tarfile
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -490,3 +492,29 @@ def test_python_materializer_rejects_modified_virtualenv_bootstrap(
             ),
             tmp_path / "env",
         )
+
+
+def test_default_fetcher_retries_expired_github_release_jwt(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = {"count": 0}
+
+    class FakeOpener:
+        def open(self, url, timeout=60):  # noqa: ANN001, ARG002
+            calls["count"] += 1
+            if calls["count"] < 3:
+                raise urllib.error.HTTPError(
+                    url, 618, "jwt:expired", hdrs=None, fp=None
+                )
+            return io.BytesIO(b"verified-archive")
+
+    monkeypatch.setattr(
+        urllib.request,
+        "build_opener",
+        lambda *_args, **_kwargs: FakeOpener(),
+    )
+    data = provision.default_fetcher(
+        "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/x.tar.gz"
+    )
+    assert data == b"verified-archive"
+    assert calls["count"] == 3

@@ -12,6 +12,7 @@ provision` invocations cannot interleave a torn `manifest.json`.
 from __future__ import annotations
 
 import hashlib
+import time
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Mapping
@@ -49,6 +50,14 @@ _TRUSTED_REDIRECT_HOSTS = frozenset(
         "release-assets.githubusercontent.com",
     }
 )
+
+_TRANSIENT_DOWNLOAD_MARKERS = ("jwt:expired", "HTTP Error 618")
+_MAX_DOWNLOAD_ATTEMPTS = 3
+
+
+def _transient_download_error(error: BaseException) -> bool:
+    message = str(error)
+    return any(marker in message for marker in _TRANSIENT_DOWNLOAD_MARKERS)
 
 
 def _safe_relative(value: str) -> bool:
@@ -121,8 +130,22 @@ def default_fetcher(url: str) -> bytes:  # pragma: no cover - exercised only liv
     if not _safe_artifact_url(url) or parsed.scheme != "https":
         raise ValueError(f"unsafe toolchain download URL: {url}")
     opener = urllib.request.build_opener(_RejectRedirects)
-    with opener.open(url, timeout=60) as response:
-        return response.read()
+    last_error: BaseException | None = None
+    for attempt in range(_MAX_DOWNLOAD_ATTEMPTS):
+        try:
+            with opener.open(url, timeout=60) as response:
+                return response.read()
+        except (OSError, ValueError) as error:
+            last_error = error
+            if attempt + 1 < _MAX_DOWNLOAD_ATTEMPTS and _transient_download_error(
+                error
+            ):
+                time.sleep(0.5 * (attempt + 1))
+                continue
+            raise
+    if last_error is not None:
+        raise last_error
+    raise RuntimeError("toolchain download failed without error")
 
 
 def _provision_env_entry(
