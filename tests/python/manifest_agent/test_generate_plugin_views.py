@@ -248,15 +248,6 @@ def test_codex_lifecycle_events_are_independent_native_components(
     } <= hooks
 
 
-def test_generator_does_not_vendor_delegate_model_policy_runtime(
-    repo_root: Path, tmp_path: Path
-) -> None:
-    render_views(repo_root, output_root=tmp_path, check=False)
-    bundled = tmp_path / "manifest-delegate/manifest_model_policy"
-
-    assert not bundled.exists()
-
-
 def test_generator_emits_release_command_catalog(
     repo_root: Path, tmp_path: Path
 ) -> None:
@@ -407,7 +398,7 @@ def test_check_detects_tampered_generated_addon_entry(
     addon = next(
         entry
         for entry in marketplace["plugins"]
-        if entry["name"] == "manifest-delegate"
+        if entry["name"] == "manifest-i-have-adhd"
     )
     addon["description"] = "tampered generated addon metadata"
     marketplace_path.write_text(json.dumps(marketplace, indent=2) + "\n")

@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- Retire `manifest-delegate`. OMP's `task`/`hub` and Orca now cover running
+  other agent CLIs, background jobs and cross-vendor review, so the plugin, its
+  `/delegate` and `/delegate-setup` skills, the `delegate-runner` agent, its
+  Stop review gate and SessionStart/SessionEnd hooks, its tests, smoke
+  scenarios and spec 675 contracts are removed, along with the delegate-runner
+  exception in the shared dispatch contract. Jules support went with it:
+  `--enable-jules`/`--disable-jules` are now notice-only no-ops, a `jules:`
+  section in an existing `services.yml` is ignored, and `bootstrap/lib/jules.sh`
+  and `docs/JULES.md` are gone (the `jules` GitHub review bot and issue label
+  are unaffected). The env-check health report no longer runs the Stop-hook
+  smoke (`hooks` reports `not_applicable`); reinstalling health reporting
+  deletes the owned `hook_smoke*.py` copies and accepts receipts that still
+  carry `hook_hashes`. Existing installs keep the plugin until you remove it,
+  for example `claude plugin uninstall manifest-delegate@manifest`; leftover
+  `delegation.*` files in the Claude config directory are never treated as
+  orphans.
+
 - Make harness removal complete and durable. Cursor now records ownership of
   the canonical `manifest` marketplace and the `manifest-<name>` MCP entries it
   creates, and `manifest uninstall --harness cursor` validates a

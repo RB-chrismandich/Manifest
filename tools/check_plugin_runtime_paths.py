@@ -41,16 +41,7 @@ PORTABLE_BUNDLES = (*DOMAIN_BUNDLES, *ADDON_BUNDLES)
 # an entry here means the bundle ships to Claude only, is installed by no
 # harness adapter, and is scanned by no gate, so each one needs a recorded
 # reason and an owner.  Prefer giving the bundle a contract over adding it here.
-UNGOVERNED_BUNDLES: dict[str, str] = {
-    # Ships in the marketplace and installs under Claude Code, but has no
-    # manifest-capabilities.yml and no generated Antigravity views, so
-    # no harness adapter can install it and delegation is Claude-only in
-    # practice.  Recorded here so the gap is declared rather than invisible.
-    # Removing this entry is the fix tracked by issue #784 (delegation setup
-    # for Cursor and Devin): give the bundle a portable contract and add it to
-    # ADDON_BUNDLES.
-    "manifest-delegate": "no portable contract; Claude-only (issue #784)",
-}
+UNGOVERNED_BUNDLES: dict[str, str] = {}
 
 FORBIDDEN_RUNTIME_PATTERNS = (
     "bootstrap.sh",

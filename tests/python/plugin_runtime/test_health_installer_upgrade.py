@@ -66,6 +66,44 @@ def test_health_installer_cleans_up_owned_retired_file_on_upgrade(
     assert not retired_file.exists()
 
 
+def test_health_installer_upgrades_a_receipt_from_before_delegate_retirement(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    """A receipt that still owns the Stop-hook smoke upgrades cleanly.
+
+    manifest-delegate's retirement removed hook_smoke*.py from the runtime and
+    the hook_hashes block from receipts; an older install must not be refused
+    and must lose its now-orphaned copies.
+    """
+    source_root, env, runtime_root, receipt_path = _installed_health(
+        repo_root, tmp_path
+    )
+
+    receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+    retired_files = []
+    for name in ("hook_smoke.py", "hook_smoke_support.py"):
+        retired_file = runtime_root / name
+        content = f"# {name}\n".encode()
+        retired_file.write_bytes(content)
+        digest = hashlib.sha256(content).hexdigest()
+        receipt["files"][name] = {
+            "source": str(retired_file.resolve()),
+            "destination": str(retired_file.resolve()),
+            "source_sha256": digest,
+            "destination_sha256": digest,
+        }
+        retired_files.append(retired_file)
+    receipt["hook_hashes"] = {"hooks.json": "a" * 64}
+    receipt_path.write_text(json.dumps(receipt), encoding="utf-8")
+
+    _install(source_root, env, tmp_path)
+
+    assert not any(path.exists() for path in retired_files)
+    upgraded = json.loads(receipt_path.read_text(encoding="utf-8"))
+    assert "hook_hashes" not in upgraded
+    assert not {"hook_smoke.py", "hook_smoke_support.py"} & set(upgraded["files"])
+
+
 def test_health_installer_refuses_to_clean_up_modified_retired_file_on_upgrade(
     repo_root: Path, tmp_path: Path
 ) -> None:

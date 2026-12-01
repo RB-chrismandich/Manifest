@@ -65,18 +65,18 @@ def test_actual_service_populates_source_integrity_and_prior_context(tmp_path):
 
 def test_actual_source_catalog_allows_unowned_marketplace_only_entries(tmp_path):
     desired = make_desired(tmp_path / "release")
-    delegate = desired.release_root / "plugins/manifest-delegate"
+    addon = desired.release_root / "plugins/manifest-example-addon"
     put_json(
-        delegate / ".claude-plugin/plugin.json",
-        {"name": "manifest-delegate", "version": "0.1.0"},
+        addon / ".claude-plugin/plugin.json",
+        {"name": "manifest-example-addon", "version": "0.1.0"},
     )
     catalog_path = desired.release_root / ".claude-plugin/marketplace.json"
     catalog = get_json(catalog_path, {})
     catalog["plugins"].append(
         {
-            "name": "manifest-delegate",
+            "name": "manifest-example-addon",
             "version": "0.1.0",
-            "source": "./plugins/manifest-delegate",
+            "source": "./plugins/manifest-example-addon",
         }
     )
     put_json(catalog_path, catalog)
@@ -85,8 +85,10 @@ def test_actual_source_catalog_allows_unowned_marketplace_only_entries(tmp_path)
     assert service.install().state is ResultState.READY
     receipt = read_receipt(service.receipt_path).harnesses["omp"]
     assert len(receipt.plugin_ids) == 9
-    assert "manifest-delegate@manifest" not in receipt.plugin_ids
-    assert not any("manifest-delegate@manifest" in command for command in runner.calls)
+    assert "manifest-example-addon@manifest" not in receipt.plugin_ids
+    assert not any(
+        "manifest-example-addon@manifest" in command for command in runner.calls
+    )
     assert len(adapter._snapshot()[1]) == 1
 
 

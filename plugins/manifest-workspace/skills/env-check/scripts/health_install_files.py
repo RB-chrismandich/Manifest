@@ -21,7 +21,11 @@ PLIST_NAME = f"{LAUNCHD_LABEL}.plist"
 SYSTEMD_UNIT_NAME = "manifest-health-report"
 SYSTEMD_UNIT_MARKER = "# managed-by: manifest-health-reporting"
 INSTALL_LOCK_NAME = "install.lock"
-RETIRED_RUNTIME_SOURCES = frozenset({"plugin_reconcile.py"})
+# hook_smoke*.py smoke-tested manifest-delegate's Stop hook and were retired
+# with that plugin; upgrades delete any copies a receipt still owns.
+RETIRED_RUNTIME_SOURCES = frozenset(
+    {"plugin_reconcile.py", "hook_smoke.py", "hook_smoke_support.py"}
+)
 OWNERSHIP_MARKER = "manifest-health-reporting"
 SESSION_TIMEOUT_SECONDS = 30
 SHA256_LENGTH = 64

@@ -1,22 +1,6 @@
 [
   {
     "category": "productivity",
-    "description": "Delegate tasks to local agent CLIs (Codex, Claude, Antigravity, Cursor, Devin) or remote Jules sessions, with second opinions, reviews, and resumable follow-ups where the backend supports them, background jobs, and an optional finish-time review gate.",
-    "homepage": "https://github.com/RB-chrismandich/Manifest",
-    "keywords": [
-      "delegation",
-      "multi-agent",
-      "codex",
-      "second-opinion",
-      "review-gate",
-      "background-jobs"
-    ],
-    "name": "manifest-delegate",
-    "source": "./plugins/manifest-delegate",
-    "version": "0.3.2"
-  },
-  {
-    "category": "productivity",
     "description": "ADHD-friendly always-on response guidance with harness-neutral delivery and fail-open diagnostics.",
     "homepage": "https://github.com/RB-chrismandich/Manifest",
     "keywords": [
