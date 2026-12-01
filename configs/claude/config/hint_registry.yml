@@ -54,14 +54,6 @@ rules:
     category: reminder
     rate_limit: 30m
   - moment_id: high-context
-    command_refs: ["token-conserve"]
-    message: "Long session — /token-conserve keeps responses terse and surgical to stretch context."
-    priority: 5
-    dedup_key: token-economy-reminder
-    category: reminder
-    level: verbose
-    rate_limit: 60m
-  - moment_id: high-context
     command_refs: ["plan-manage"]
     message: "Reminder: check for stale plans with /plan-manage (untouched 7+ days → update or archive)."
     priority: 1

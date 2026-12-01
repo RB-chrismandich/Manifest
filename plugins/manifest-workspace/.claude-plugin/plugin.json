@@ -250,7 +250,6 @@
   "skills": [
     "./skills/ai-hooks-integration",
     "./skills/automation-rework-breakeven",
-    "./skills/config-audit",
     "./skills/deploy-reconcile",
     "./skills/env-check",
     "./skills/help",
@@ -261,9 +260,7 @@
     "./skills/prompt-optimize",
     "./skills/session-checkpoint",
     "./skills/skill-evolve",
-    "./skills/test-isolate-ambient",
-    "./skills/token-benchmark",
-    "./skills/token-conserve"
+    "./skills/test-isolate-ambient"
   ],
   "version": "0.8.0"
 }

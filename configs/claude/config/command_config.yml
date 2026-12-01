@@ -482,32 +482,6 @@ tool_policies:
 
     subagents: never
     subagent_rationale: Diagnoses one environment into a single summary table; sequential checks.
-  config-audit:
-    allowed:
-      - Read
-      - Glob
-      - Grep
-      - Bash      # stat, readlink, diff
-    forbidden:
-      - Write
-      - Edit      # Read-only diagnostic
-      - Task
-    validation_tier: 2
-
-    subagents: never
-    subagent_rationale: Single sequential audit collecting checks into one drift summary.
-  token-conserve:
-    allowed:
-      - Read
-      - Glob
-      - Grep
-    forbidden:
-      - Bash
-      - Write
-    validation_tier: 2
-
-    subagents: never
-    subagent_rationale: Session-mode mutator that changes output behavior; nothing to dispatch.
   renovate-config:
     allowed:
       - Read
@@ -596,14 +570,6 @@ tool_policies:
 
     subagents: conditional
     subagent_trigger: independent_units >= 3
-  token-benchmark:
-    allowed:
-      - Read
-      - Bash
-      - Write
-    description: "Token benchmark harness — runs Python scripts and reads/writes result files"
-    subagents: never
-    subagent_rationale: Single benchmark harness run via one script; provider sweep handled internally.
   a11y-audit:
     subagents: conditional
     subagent_trigger: target_files >= 3
@@ -812,9 +778,6 @@ tool_policies:
   ci-harden-workflow:
     subagents: never
     subagent_rationale: Builds/hardens one CI workflow via an ordered governance checklist.
-  security-refute-findings:
-    subagents: conditional
-    subagent_trigger: candidate_findings >= 3
   security-triage-findings:
     subagents: conditional
     subagent_trigger: candidate_findings >= 3

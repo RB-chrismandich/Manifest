@@ -25,8 +25,6 @@ Apply at all times, in every session:
 - Default dispatched agents to Sonnet through the current host's native control;
   OMP uses `task.agentModelOverrides`, never a task-item `model` field.
 
-`@token-conserve` re-asserts this mode if drift is noticed mid-session.
-
 ## OMP sub-agent dispatch
 
 Interactive sub-agent work uses OMP `task` and `hub` only. Submit all ready
@@ -175,7 +173,7 @@ mode in the report; counts alone never escalate.
 | @issue-prioritize | Score and rank open issues by impact | CONDITIONAL |
 | @antipattern-detect | Detect codebase antipatterns and suggest fixes | NO |
 | @env-check | Verify CLI tools, auth, config, symlinks | NO |
-| @config-audit | Detect cross-platform config drift | NO |
+| @deploy-reconcile | Compare install receipts with each harness's native inventory and report drift | NO |
 | @learning-capture | Capture structured lessons learned | NO |
 | @checkpoint | Save context checkpoint | NO |
 | @code-audit | Auto-triggered code quality checks | AUTO |

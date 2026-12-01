@@ -153,7 +153,6 @@
           "skill:llm-audit-traversal",
           "skill:mcp-audit",
           "skill:security-harden-proxy",
-          "skill:security-refute-findings",
           "skill:security-review-diff",
           "skill:security-triage-findings"
         ],
@@ -203,7 +202,6 @@
           "runtime:skill-evolve-scripts",
           "skill:ai-hooks-integration",
           "skill:automation-rework-breakeven",
-          "skill:config-audit",
           "skill:deploy-reconcile",
           "skill:env-check",
           "skill:help",
@@ -214,9 +212,7 @@
           "skill:prompt-optimize",
           "skill:session-checkpoint",
           "skill:skill-evolve",
-          "skill:test-isolate-ambient",
-          "skill:token-benchmark",
-          "skill:token-conserve"
+          "skill:test-isolate-ambient"
         ],
         "stitch-design": [
           "agent:design-lens-reviewer",
@@ -425,7 +421,6 @@
           "skill:llm-audit-traversal",
           "skill:mcp-audit",
           "skill:security-harden-proxy",
-          "skill:security-refute-findings",
           "skill:security-review-diff",
           "skill:security-triage-findings"
         ],
@@ -477,7 +472,6 @@
           "runtime:skill-evolve-scripts",
           "skill:ai-hooks-integration",
           "skill:automation-rework-breakeven",
-          "skill:config-audit",
           "skill:deploy-reconcile",
           "skill:env-check",
           "skill:help",
@@ -488,9 +482,7 @@
           "skill:prompt-optimize",
           "skill:session-checkpoint",
           "skill:skill-evolve",
-          "skill:test-isolate-ambient",
-          "skill:token-benchmark",
-          "skill:token-conserve"
+          "skill:test-isolate-ambient"
         ],
         "stitch-design": [
           "agent:design-lens-reviewer",
@@ -699,7 +691,6 @@
           "skill:llm-audit-traversal",
           "skill:mcp-audit",
           "skill:security-harden-proxy",
-          "skill:security-refute-findings",
           "skill:security-review-diff",
           "skill:security-triage-findings"
         ],
@@ -753,7 +744,6 @@
           "runtime:skill-evolve-scripts",
           "skill:ai-hooks-integration",
           "skill:automation-rework-breakeven",
-          "skill:config-audit",
           "skill:deploy-reconcile",
           "skill:env-check",
           "skill:help",
@@ -764,9 +754,7 @@
           "skill:prompt-optimize",
           "skill:session-checkpoint",
           "skill:skill-evolve",
-          "skill:test-isolate-ambient",
-          "skill:token-benchmark",
-          "skill:token-conserve"
+          "skill:test-isolate-ambient"
         ],
         "stitch-design": [
           "agent:design-lens-reviewer",
@@ -975,7 +963,6 @@
           "skill:llm-audit-traversal",
           "skill:mcp-audit",
           "skill:security-harden-proxy",
-          "skill:security-refute-findings",
           "skill:security-review-diff",
           "skill:security-triage-findings"
         ],
@@ -1025,7 +1012,6 @@
           "runtime:skill-evolve-scripts",
           "skill:ai-hooks-integration",
           "skill:automation-rework-breakeven",
-          "skill:config-audit",
           "skill:deploy-reconcile",
           "skill:env-check",
           "skill:help",
@@ -1036,9 +1022,7 @@
           "skill:prompt-optimize",
           "skill:session-checkpoint",
           "skill:skill-evolve",
-          "skill:test-isolate-ambient",
-          "skill:token-benchmark",
-          "skill:token-conserve"
+          "skill:test-isolate-ambient"
         ],
         "stitch-design": [
           "agent:design-lens-reviewer",
@@ -1247,7 +1231,6 @@
           "skill:llm-audit-traversal",
           "skill:mcp-audit",
           "skill:security-harden-proxy",
-          "skill:security-refute-findings",
           "skill:security-review-diff",
           "skill:security-triage-findings"
         ],
@@ -1297,7 +1280,6 @@
           "runtime:skill-evolve-scripts",
           "skill:ai-hooks-integration",
           "skill:automation-rework-breakeven",
-          "skill:config-audit",
           "skill:deploy-reconcile",
           "skill:env-check",
           "skill:help",
@@ -1308,9 +1290,7 @@
           "skill:prompt-optimize",
           "skill:session-checkpoint",
           "skill:skill-evolve",
-          "skill:test-isolate-ambient",
-          "skill:token-benchmark",
-          "skill:token-conserve"
+          "skill:test-isolate-ambient"
         ],
         "stitch-design": [
           "agent:design-lens-reviewer",
