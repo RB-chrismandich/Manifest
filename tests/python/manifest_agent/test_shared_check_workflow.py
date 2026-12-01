@@ -238,12 +238,18 @@ class TestShadowGroupJobShape:
 
 
 class TestShadowAggregateJob:
-    def test_runs_always(self) -> None:
+    def test_runs_always_except_superseded_cancellations(self) -> None:
         job = _jobs()[SHADOW_AGGREGATE_JOB]
-        assert job.get("if") == "always()", (
-            "aggregate job must run with `if: always()` so a failed/skipped "
+        job_if = str(job.get("if", ""))
+        assert "always()" in job_if, (
+            "aggregate job must include `always()` so a failed/skipped "
             "producer is still evaluated rather than short-circuiting the job"
         )
+        for producer in SHADOW_GROUP_JOBS:
+            assert f"needs.{producer}.result != 'cancelled'" in job_if, (
+                f"aggregate job must skip when {producer!r} was cancelled "
+                "(cancel-in-progress), or a superseded run poisons branch CI"
+            )
 
     def test_needs_every_shadow_group_job(self) -> None:
         job = _jobs()[SHADOW_AGGREGATE_JOB]

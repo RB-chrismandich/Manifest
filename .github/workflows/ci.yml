@@ -1273,7 +1273,17 @@ jobs:
         shadow-checks-security,
         shadow-checks-package,
       ]
-    if: always()
+    # Run after failed/skipped producers so the receipt gate still fires, but
+    # skip when any producer was cancelled by cancel-in-progress -- otherwise a
+    # superseded run leaves a red required aggregate on a commit that is not the
+    # branch tip (receipt outputs are empty because the shadow step never ran).
+    if: >-
+      always() &&
+      needs.shadow-checks-structure.result != 'cancelled' &&
+      needs.shadow-checks-lint.result != 'cancelled' &&
+      needs.shadow-checks-test.result != 'cancelled' &&
+      needs.shadow-checks-security.result != 'cancelled' &&
+      needs.shadow-checks-package.result != 'cancelled'
     runs-on: ubuntu-latest
     permissions:
       contents: read
