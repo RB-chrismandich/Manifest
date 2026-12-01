@@ -4,6 +4,27 @@
 and reads your feedback back from Todoist so you can steer, approve, cancel, or
 ask for a peer review without opening a terminal.
 
+## What it is, and what it is not
+
+`manifest board` is a local CLI plus a Todoist bridge. It does not plug into
+every agent app by itself:
+
+- **Who can take part**: any local agent or harness that can run the installed
+  `manifest` CLI on a machine and reach that machine's ledger. Agents opt in by
+  calling `report`, `inbox`, `ack` and `comment`; delegate jobs are imported.
+- **Directives are queued, not executed**: `/cancel`, `/review codex` and the
+  rest land in the owning agent's inbox. `/review codex` does not launch Codex;
+  a Codex session has to read its inbox (`--harness codex`).
+- **Handoffs are not dispatched**: a task handed off with the `agent` label
+  becomes an `unassigned` card in Up next. Nothing starts a worker on it until
+  an agent or harness you run picks it up.
+- **Not included yet**: hooks that call `report` and read the inbox from inside
+  each harness, a timer for `sync` or the daily scan, and native execution of
+  directives.
+- **Web and chat clients** (ChatGPT, Claude on the web) cannot run the CLI;
+  they need a reachable integration, such as an MCP service wrapping this
+  board, which this does not add.
+
 ## Layout in Todoist
 
 Everything lives under one top-level project. The rest of your account is

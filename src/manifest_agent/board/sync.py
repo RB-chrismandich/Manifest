@@ -121,10 +121,19 @@ class BoardSync:
         for item in state.items.values():
             card = state.cards.get(item.item_id)
             if card is None:
-                state.cards[item.item_id] = self._create(item, stamp)
+                adopted = _adopt(self._active_tasks(), item)
+                card = (
+                    _adopted_link(self.layout, adopted, stamp)
+                    if adopted
+                    else self._create(item, stamp)
+                )
+                state.cards[item.item_id] = card
                 report.created.append(item.item_id)
                 self.checkpoint()
-                continue
+                if adopted is None:
+                    continue
+                # An adopted card holds whatever was sent before the reply was
+                # lost; fall through so the current report is pushed onto it.
             if card.completed or self._live_task(card) is None:
                 continue  # retired, or gone from the board: pull settles it
             if item.step.value != card.pushed_step and self._move(item, card, stamp):
@@ -146,14 +155,12 @@ class BoardSync:
             "project_id": project_id,
             "section_id": section,
         }
-        task = _adopt(self._active_tasks(), item) or self.client.create_object(
-            "tasks", payload
-        )
+        task = self.client.create_object("tasks", payload)
         self._active_tasks()[str(task["id"])] = {**task, **payload}
-        head = self.layout.step_of(str(task.get("section_id") or section)) or item.step
+        head = self.layout.step_of(section) or item.step
         return CardLink(
             task_id=str(task["id"]),
-            project_id=str(task.get("project_id") or project_id),
+            project_id=project_id,
             section_step=head.value,
             pushed_step=item.step.value,
             pushed_digest=card_digest(self.config, item),
@@ -325,6 +332,23 @@ def _adopt(tasks: dict[str, dict], item: WorkItem) -> dict | None:
         if footer in lines and any(line.startswith(device) for line in lines):
             return task
     return None
+
+
+def _adopted_link(layout: Layout, task: dict, now: float) -> CardLink:
+    """Link an adopted card as Todoist has it, with nothing marked as pushed.
+
+    The empty push markers make the same push send the current step and
+    content, since what reached Todoist may predate the latest report.
+    """
+    head = layout.step_of(str(task.get("section_id") or "")) or Step.QUEUED
+    return CardLink(
+        task_id=str(task["id"]),
+        project_id=str(task["project_id"]),
+        section_step=head.value,
+        pushed_step="",
+        pushed_digest="",
+        done_since=now if head is Step.DONE else None,
+    )
 
 
 def card_payload(config: BoardConfig, item: WorkItem) -> dict:

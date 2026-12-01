@@ -8,7 +8,10 @@ import pytest
 from click.testing import CliRunner
 
 import manifest_agent.board.cli as board_cli
+from manifest_agent.board.config import load_config
 from manifest_agent.board.ledger import Ledger
+from manifest_agent.board.model import Step
+from manifest_agent.board.structure import load_layout
 from manifest_agent.board.todoist import TodoistError
 from manifest_agent.cli import cli
 
@@ -46,6 +49,11 @@ def _report(board, item, title, step="working"):
 
 def _sync(board):
     return json.loads(board("sync", "--json", "--no-delegate").output)
+
+
+@pytest.fixture
+def layout_of():
+    return lambda fake: load_layout(fake, load_config())
 
 
 @pytest.fixture
@@ -119,6 +127,24 @@ def test_a_create_whose_reply_was_lost_is_adopted_not_duplicated(board, fake, fa
     [task] = fake.find("tasks", content="Card A")
     assert Ledger().read().cards["a"].task_id == task["id"]
     assert sync["created"] == ["a"]
+
+
+def test_an_adopted_card_gets_the_report_made_after_the_lost_reply(
+    board, fake, fail_on, layout_of
+):
+    _report(board, "a", "Card A")
+    restore = fail_on("create_object", 1, after=True, kind="tasks")
+    assert board("sync", "--no-delegate", ok=False).exit_code != 0
+    restore()
+    board("report", "--item", "a", "--step", "review", "--summary", "PR is open")
+
+    _sync(board)
+    again = _sync(board)
+
+    [task] = fake.find("tasks", content="Card A")
+    assert task["section_id"] == layout_of(fake).section_id("dev", Step.REVIEW)
+    assert task["description"].startswith("PR is open")
+    assert (again["moved"], again["updated"]) == ([], [])
 
 
 def _handoff_task(fake):
