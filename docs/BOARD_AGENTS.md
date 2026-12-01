@@ -194,7 +194,10 @@ manifest board release <item id>                       # give it back
 
 A claim is a marked comment on the card. Every device reads the same comments
 and agrees that the earliest claim since the last release holds the card, so
-only one claimant wins; the loser gets a non-zero exit naming the holder. The
+only one claimant wins; the loser gets a non-zero exit naming the holder. Only
+open work can be claimed: a card that is already assigned or past Up next is
+refused before any comment is posted. Claim fields are percent-encoded, so a
+device name with spaces, such as `Mac Studio`, keeps its own claim. The
 winner's next sync moves the card to its device and harness, the device that
 took the handoff stops writing to it, and that device still checks off your
 original task when the card reaches Done. `release` puts the card back in Up

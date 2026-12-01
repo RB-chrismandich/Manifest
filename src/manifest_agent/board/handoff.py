@@ -136,6 +136,9 @@ class GtdHandoff:
         projects = {str(row["id"]): row for row in self.client.list_objects("projects")}
         for task in candidates:
             item_id = f"{ITEM_PREFIX}{task['id']}"
+            link = state.written.get(item_id)
+            if link is not None and link.retired:
+                del state.written[item_id]  # a new handoff, not the closed card
             # Queue the card before touching the task, so no failure can leave
             # a labelled task with no card; reconcile finishes the labels.
             state.queue[item_id] = _fields(self.config, task, projects)

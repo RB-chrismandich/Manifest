@@ -263,6 +263,38 @@ def test_winner_ignores_a_release_from_a_different_device():
     assert remote.winner(comments, marker)["device"] == "A"
 
 
+def test_a_device_name_with_spaces_keeps_its_own_claim(run, fake, on):
+    _task, card = _handoff(run, fake, on)  # intake device is "Mac Studio"
+    run("claim", card["id"], "--harness", "codex", "--session", "cx")
+    held = remote.winner(fake.find("comments", task_id=card["id"]), "[manifest]")
+    assert held["device"] == "Mac Studio"
+    out = json.loads(run("sync", "--json"))
+    assert not any("claimed by another device" in n for n in out.get("notices", []))
+    live = fake.get_task(card["id"])
+    assert "device: Mac Studio · harness: codex · step: planning" in live["description"]
+
+
+def test_claim_refuses_a_card_already_being_worked(run, fake, on):
+    on("Laptop")  # a harness's own card: working, never claimed
+    run(
+        "report",
+        "--item",
+        "w1",
+        "--title",
+        "Fix the build",
+        "--harness",
+        "omp",
+        "--step",
+        "planning",
+    )
+    run("sync")
+    card = _card(fake, "Fix the build")
+    on("Desk")
+    lost = CliRunner().invoke(cli, ["board", "claim", card["id"], "--harness", "codex"])
+    assert lost.exit_code == 1 and "not open work" in lost.output
+    assert fake.find("comments", task_id=card["id"]) == []
+
+
 def test_claim_refuses_cards_off_the_board(run, fake):
     home = fake.find("projects", name="Home & Family")[0]
     mine = fake.seed("tasks", content="Mine", project_id=home["id"], checked=False)

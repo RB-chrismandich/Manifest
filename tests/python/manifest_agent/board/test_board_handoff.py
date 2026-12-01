@@ -190,13 +190,14 @@ def test_a_returned_task_labelled_again_is_handed_off_again(parts, fake, home):
     item_id = f"gtd-{task['id']}"
     fake.human_complete(state.written[item_id].task_id)
     _cycle(handoff, engine, state)
-    state.written.pop(item_id)  # the old card is gone for good
+    assert state.written[item_id].retired
     task["labels"] = ["next", "agent"]
 
     report = _cycle(handoff, engine, state)
 
     assert report.handed_off == [item_id]
     assert task["labels"] == ["next", "agent", "waiting"]
+    assert not state.written[item_id].retired  # a new card was written
 
 
 def test_checking_off_your_task_tells_the_agent(parts, fake, home):

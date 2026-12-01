@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import secrets
 from dataclasses import dataclass
+from urllib.parse import quote, unquote
 
 from manifest_agent.board.config import BoardConfig
 from manifest_agent.board.model import Step, WorkItem
@@ -253,15 +254,20 @@ def move_card(
 # -- claims ------------------------------------------------------------------
 
 
+def _field(value: str) -> str:
+    """One claim field, percent-encoded so spaces and ``=`` survive parsing."""
+    return quote(value, safe="")
+
+
 def claim_text(marker: str, device: str, harness: str, session: str, nonce: str) -> str:
     return (
-        f"{marker} claim device={device} harness={harness} "
-        f"session={session or '-'} nonce={nonce}"
+        f"{marker} claim device={_field(device)} harness={_field(harness)} "
+        f"session={_field(session or '-')} nonce={nonce}"
     )
 
 
 def release_text(marker: str, device: str) -> str:
-    return f"{marker} release device={device} nonce={secrets.token_hex(4)}"
+    return f"{marker} release device={_field(device)} nonce={secrets.token_hex(4)}"
 
 
 def _parse(content: str, marker: str) -> tuple[str, dict[str, str]] | None:
@@ -270,8 +276,8 @@ def _parse(content: str, marker: str) -> tuple[str, dict[str, str]] | None:
     words = content[len(marker) + 1 :].split()
     if not words or words[0] not in {"claim", "release"}:
         return None
-    fields = dict(word.split("=", 1) for word in words[1:] if "=" in word)
-    return words[0], fields
+    pairs = (word.split("=", 1) for word in words[1:] if "=" in word)
+    return words[0], {key: unquote(value) for key, value in pairs}
 
 
 def winner(comments: list[dict], marker: str) -> dict[str, str] | None:
@@ -316,8 +322,11 @@ def claim(
     """Post a claim; returns (won, the claim that holds the card).
 
     Won means the holding claim is this one (same nonce), so two sessions
-    on one device cannot both win.
+    on one device cannot both win. Only open work (unassigned, in Up next)
+    can be claimed, so a claim never takes over a card already being worked.
     """
+    if card.step != Step.QUEUED.value or card.harness != UNASSIGNED:
+        raise RemoteScopeError(f"{card.item_id} is not open work in Up next")
     nonce = secrets.token_hex(6)
     text = claim_text(config.bot_marker, config.device, harness, session, nonce)
     post_comment(client, layout, card.task_id, text)
