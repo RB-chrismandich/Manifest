@@ -11,7 +11,10 @@ import hashlib
 import io
 import json
 import tarfile
+import urllib.error
 from pathlib import Path
+
+import pytest
 
 from manifest_agent.checks import toolchain
 from manifest_agent.checks import toolchain_provision as provision_mod
@@ -481,3 +484,42 @@ class TestValidateOffline:
             problem == "toolchain: python-env not provisioned (run manifest provision)"
             for problem in problems
         )
+
+
+class TestFetchHttps:
+    def test_retries_transient_http_error(self, monkeypatch) -> None:
+        calls = {"count": 0}
+        sleeps: list[float] = []
+
+        class _Response:
+            def read(self) -> bytes:
+                return b"artifact"
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args: object) -> None:
+                return None
+
+        class _Opener:
+            def open(self, url: str, timeout: int = 60):  # noqa: ARG002
+                calls["count"] += 1
+                if calls["count"] < 3:
+                    raise urllib.error.HTTPError(
+                        url, 618, "jwt:expired", hdrs=None, fp=None
+                    )
+                return _Response()
+
+        monkeypatch.setattr(provision_mod.time, "sleep", lambda seconds: sleeps.append(seconds))
+        assert provision_mod._fetch_https(_Opener(), "https://example.invalid/x") == b"artifact"
+        assert calls["count"] == 3
+        assert sleeps == [0.5, 1.0]
+
+    def test_does_not_retry_permanent_http_error(self) -> None:
+        class _Opener:
+            def open(self, url: str, timeout: int = 60):  # noqa: ARG002
+                raise urllib.error.HTTPError(url, 404, "missing", hdrs=None, fp=None)
+
+        with pytest.raises(urllib.error.HTTPError) as error:
+            provision_mod._fetch_https(_Opener(), "https://example.invalid/x")
+        assert error.value.code == 404

@@ -12,6 +12,8 @@ provision` invocations cannot interleave a torn `manifest.json`.
 from __future__ import annotations
 
 import hashlib
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Mapping
@@ -110,6 +112,34 @@ class _RejectRedirects(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(request, fp, code, msg, headers, newurl)
 
 
+_TRANSIENT_HTTP_CODES = frozenset({408, 425, 429, 500, 502, 503, 504, 618})
+_DOWNLOAD_ATTEMPTS = 4
+_DOWNLOAD_BACKOFF_S = (0.5, 1.0, 2.0)
+
+
+def _fetch_https(opener: urllib.request.OpenerDirector, url: str) -> bytes:
+    """Fetch bytes over HTTPS with bounded retries for transient CDN failures."""
+    delays = (0.0, *_DOWNLOAD_BACKOFF_S)
+    last_error: BaseException | None = None
+    for attempt, delay in enumerate(delays):
+        if delay:
+            time.sleep(delay)
+        try:
+            with opener.open(url, timeout=60) as response:
+                return response.read()
+        except urllib.error.HTTPError as error:
+            last_error = error
+            if error.code not in _TRANSIENT_HTTP_CODES or attempt >= _DOWNLOAD_ATTEMPTS - 1:
+                raise
+        except urllib.error.URLError as error:
+            last_error = error
+            if attempt >= _DOWNLOAD_ATTEMPTS - 1:
+                raise
+    if last_error is not None:
+        raise last_error
+    raise RuntimeError("toolchain download loop completed without data")
+
+
 def default_fetcher(url: str) -> bytes:  # pragma: no cover - exercised only live
     """Fetch a direct reviewed HTTPS artifact or a regular local test file."""
     parsed = urllib.parse.urlsplit(url)
@@ -121,8 +151,7 @@ def default_fetcher(url: str) -> bytes:  # pragma: no cover - exercised only liv
     if not _safe_artifact_url(url) or parsed.scheme != "https":
         raise ValueError(f"unsafe toolchain download URL: {url}")
     opener = urllib.request.build_opener(_RejectRedirects)
-    with opener.open(url, timeout=60) as response:
-        return response.read()
+    return _fetch_https(opener, url)
 
 
 def _provision_env_entry(
