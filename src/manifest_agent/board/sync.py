@@ -16,10 +16,19 @@ Push rules
 Pull rules
     * A card in a different column than last seen -> a move directive.
     * A checked-off or deleted card -> an archive directive (once).
+    * A card moved out of the board -> an archive directive (once); the card
+      is retired and never written to again.
     * Every new comment without the bot marker -> a parsed directive.
 
-Every mutation is scoped: a card whose project is not one of the board's
-workstream projects is never touched.
+Every mutation is scoped against Todoist itself, not the ledger: before a
+card is written, its live task must be active in one of the board's
+workstream projects. ``manifest board sync`` pulls before it pushes, so cards
+deleted, checked off, or moved out are retired before any write is tried.
+
+``checkpoint`` is called after every remote write so the caller can persist
+the ledger at once; a later failure then cannot lose the record of a write
+that already happened. A card whose create succeeded remotely but was never
+recorded is adopted by its ``manifest-item`` footer instead of duplicated.
 """
 
 from __future__ import annotations
@@ -27,6 +36,7 @@ from __future__ import annotations
 import hashlib
 import json
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from manifest_agent.board import directives
@@ -69,13 +79,26 @@ class SyncReport:
         }
 
 
+def no_checkpoint() -> None:
+    return None
+
+
 class BoardSync:
     def __init__(
-        self, client: TodoistClient, config: BoardConfig, layout: Layout
+        self,
+        client: TodoistClient,
+        config: BoardConfig,
+        layout: Layout,
+        checkpoint: Callable[[], None] = no_checkpoint,
     ) -> None:
         self.client = client
         self.config = config
         self.layout = layout
+        self.checkpoint = checkpoint
+        # Live board tasks. Pull always rereads Todoist; push reuses that read
+        # only right after pull, and archive_done only right after pull/push.
+        self._snapshot: dict[str, dict] | None = None
+        self._reuse: frozenset[str] = frozenset()
 
     # -- push ---------------------------------------------------------------
 
@@ -87,6 +110,8 @@ class BoardSync:
     ) -> SyncReport:
         report = report or SyncReport()
         stamp = now if now is not None else time.time()
+        if "push" not in self._reuse:
+            self._snapshot = None
         needed = {
             label
             for item in state.items.values()
@@ -98,16 +123,19 @@ class BoardSync:
             if card is None:
                 state.cards[item.item_id] = self._create(item, stamp)
                 report.created.append(item.item_id)
+                self.checkpoint()
                 continue
-            if card.completed:
-                continue
-            self._guard(card)
+            if card.completed or self._live_task(card) is None:
+                continue  # retired, or gone from the board: pull settles it
             if item.step.value != card.pushed_step and self._move(item, card, stamp):
                 report.moved.append(item.item_id)
+                self.checkpoint()
             if card_digest(self.config, item) != card.pushed_digest:
                 self.client.update_task(card.task_id, card_payload(self.config, item))
                 card.pushed_digest = card_digest(self.config, item)
                 report.updated.append(item.item_id)
+                self.checkpoint()
+        self._reuse = frozenset({"archive"})
         return report
 
     def _create(self, item: WorkItem, now: float) -> CardLink:
@@ -118,11 +146,14 @@ class BoardSync:
             "project_id": project_id,
             "section_id": section,
         }
-        task = self.client.create_object("tasks", payload)
-        head = self.layout.step_of(section) or item.step
+        task = _adopt(self._active_tasks(), item) or self.client.create_object(
+            "tasks", payload
+        )
+        self._active_tasks()[str(task["id"])] = {**task, **payload}
+        head = self.layout.step_of(str(task.get("section_id") or section)) or item.step
         return CardLink(
             task_id=str(task["id"]),
-            project_id=project_id,
+            project_id=str(task.get("project_id") or project_id),
             section_step=head.value,
             pushed_step=item.step.value,
             pushed_digest=card_digest(self.config, item),
@@ -139,6 +170,8 @@ class BoardSync:
             return False
         self.client.move_task(card.task_id, target)
         card.project_id = self.layout.projects[key]
+        live = self._active_tasks().get(card.task_id, {})
+        live.update(project_id=card.project_id, section_id=target)
         head = self.layout.step_of(target) or item.step
         card.section_step = head.value
         card.done_since = now if head is Step.DONE else None
@@ -148,12 +181,13 @@ class BoardSync:
         key = self.config.workstream(item.workstream).key
         return self.layout.section_id(key, item.step)
 
-    def _guard(self, card: CardLink) -> None:
-        if card.project_id not in self.layout.project_ids():
-            raise ScopeError(
-                f"card {card.task_id} is in project {card.project_id}, "
-                "outside the agent board; not touching it"
-            )
+    def _live_task(self, card: CardLink) -> dict | None:
+        """The card's task as Todoist has it now, if it is active on the board."""
+        task = self._active_tasks().get(card.task_id)
+        if task is None or str(task.get("project_id")) not in self.layout.project_ids():
+            return None
+        card.project_id = str(task["project_id"])
+        return task
 
     # -- pull ---------------------------------------------------------------
 
@@ -165,12 +199,11 @@ class BoardSync:
     ) -> SyncReport:
         report = report or SyncReport()
         stamp = now if now is not None else time.time()
-        active = self._active_tasks()
+        self._snapshot = None  # always read Todoist fresh before pulling
         for item_id, card in state.cards.items():
             if card.completed:
                 continue
-            self._guard(card)
-            task = active.get(card.task_id)
+            task = self._live_task(card)
             found = (
                 self._pull_gone(item_id, card, stamp)
                 if task is None
@@ -179,22 +212,32 @@ class BoardSync:
             for directive in found:
                 if state.add_directive(directive):
                     report.directives.append(directive)
+        self._reuse = frozenset({"push", "archive"})
         return report
 
     def _active_tasks(self) -> dict[str, dict]:
-        tasks: dict[str, dict] = {}
-        for project_id in self.layout.project_ids():
-            for task in self.client.list_objects("tasks", {"project_id": project_id}):
-                tasks[str(task["id"])] = task
-        return tasks
+        """Active tasks in the board's projects, read once per pull."""
+        if self._snapshot is None:
+            self._snapshot = {}
+            for project_id in self.layout.project_ids():
+                for task in self.client.list_objects(
+                    "tasks", {"project_id": project_id}
+                ):
+                    self._snapshot[str(task["id"])] = task
+        return self._snapshot
 
     def _pull_gone(self, item_id: str, card: CardLink, now: float) -> list[Directive]:
+        """Retire a card that left the board; it is never written to again."""
         task = self.client.get_task(card.task_id)
-        if task is not None and not task.get("checked") and not task.get("is_deleted"):
-            return []  # moved out of the board's projects; leave it alone
         card.completed = True
-        deleted = task is None or bool(task.get("is_deleted"))
-        return [directives.from_completion(item_id, deleted=deleted, now=now)]
+        if task is None or task.get("is_deleted"):
+            origin = "delete"
+        elif task.get("checked"):
+            origin = "complete"
+        else:  # moved into a project outside the board: the user took it over
+            origin = "moved"
+            card.project_id = str(task.get("project_id"))
+        return [directives.from_removal(item_id, origin, now=now)]
 
     def _pull_live(
         self, item_id: str, card: CardLink, task: dict, now: float
@@ -232,22 +275,38 @@ class BoardSync:
         if hours <= 0:
             return report
         stamp = now if now is not None else time.time()
+        if "archive" not in self._reuse:
+            self._snapshot = None
+        self._reuse = frozenset()
         for item_id, card in state.cards.items():
             if card.completed or card.done_since is None:
                 continue
             if stamp - card.done_since < hours * 3600:
                 continue
-            self._guard(card)
+            if self._live_task(card) is None:
+                continue  # not on the board right now; the next pull retires it
             self.client.set_task_completed(card.task_id, True)
             card.completed = True
             report.archived.append(item_id)
+            self.checkpoint()
         return report
 
     # -- comments from agents -------------------------------------------------
 
     def comment(self, card: CardLink, text: str, author: str) -> str:
         """Post a bot-marked comment (agent update or peer review)."""
-        self._guard(card)
+        task = None if card.completed else self.client.get_task(card.task_id)
+        live = (
+            task is not None
+            and not task.get("checked")
+            and not task.get("is_deleted")
+            and str(task.get("project_id")) in self.layout.project_ids()
+        )
+        if not live:
+            raise ScopeError(
+                f"card {card.task_id} is no longer active on the agent board; "
+                "not touching it"
+            )
         body = f"{self.config.bot_marker} {author}: {text.strip()}"
         created = self.client.create_object(
             "comments", {"task_id": card.task_id, "content": body}
@@ -255,6 +314,17 @@ class BoardSync:
         comment_id = str(created["id"])
         card.seen_comment_ids.append(comment_id)
         return comment_id
+
+
+def _adopt(tasks: dict[str, dict], item: WorkItem) -> dict | None:
+    """A live card already made for this item (its create was not recorded)."""
+    footer = f"{ITEM_FOOTER_KEY}: {item.item_id}"
+    device = f"device: {item.device} ·"
+    for task in tasks.values():
+        lines = str(task.get("description") or "").splitlines()
+        if footer in lines and any(line.startswith(device) for line in lines):
+            return task
+    return None
 
 
 def card_payload(config: BoardConfig, item: WorkItem) -> dict:

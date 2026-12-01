@@ -7,8 +7,9 @@ ask for a peer review without opening a terminal.
 ## Layout in Todoist
 
 Everything lives under one top-level project. The rest of your account is
-never read for steering and never changed, with one opt-in exception: tasks you
-hand to an agent with the `agent` label (see [GTD handoff](#gtd-handoff)).
+never read for steering and never changed, with two opt-in exceptions: tasks you
+hand to an agent with the `agent` label (see [GTD handoff](#gtd-handoff)), and
+the daily scan's suggestions (see [Daily scan](#daily-scan)).
 
 ```text
 Agents/                     (root project)
@@ -23,11 +24,12 @@ Agents/                     (root project)
     columns: Up next | Working | Needs you | Done
     labels:  agent, device-<machine>, harness-<tool>, blocked (while blocked)
 
-Filter "Agents: Needs you" = ##Agents & /Needs you   (one view across boards)
+Filter "Agents: Needs you" = (##Agents & /Needs you) | @could-agent
 ```
 
 **Needs you** is the one place to look: `setup --apply` saves a filter that
-shows only cards waiting on you across all boards. Blocked work also lands in
+shows only cards waiting on you across all boards, plus the daily scan's
+suggestions. Blocked work also lands in
 Needs you, with the `blocked` label so you can tell it from finished work
 waiting for review. If your plan has no room for another filter (Todoist's free
 plan allows 3), setup says so and the board still works; set
@@ -85,6 +87,14 @@ whose agent owns the card.
 Polling is used rather than webhooks: Todoist webhooks need a registered app
 and a public HTTPS endpoint, which a laptop does not have.
 
+Each sync reads Todoist before it writes: cards you deleted, checked off, or
+moved out of the Agents project are retired first, and a card is only written
+to while its live task is active on a board. The ledger is saved after every
+write to Todoist, so a sync that fails halfway (a network error, a rate limit)
+keeps what it already did; the next run picks up from there without
+duplicating cards, and a card whose create went through but was never recorded
+is found again by its `manifest-item` line.
+
 ## Feedback from Todoist
 
 | You do in Todoist | Directive agents receive |
@@ -99,6 +109,7 @@ and a public HTTPS endpoint, which a laptop does not have.
 | Drag card to Done | `move_on` |
 | Drag card from Needs you back to Working | `retry` |
 | Check the card off, or delete it | `archive` |
+| Move the card out of the Agents project | `archive`; Manifest stops touching it |
 
 A drag is never undone by sync: the card stays where you put it until the agent
 reports a new step. Comments Manifest posts start with `[manifest]` and are
@@ -150,6 +161,36 @@ handoff:
 ```
 
 Turn it off with `handoff: {enabled: false}`.
+
+## Daily scan
+
+Once a day an agent can look through your own tasks and point out the ones it
+could finish for you. It only suggests: it adds the `could-agent` label and one
+`[manifest]` comment saying how it would do the task. Suggestions show in the
+**Agents: Needs you** filter. Nothing is handed off until you swap
+`could-agent` for `agent` on a task; the [GTD handoff](#gtd-handoff) then takes
+it, and the `could-agent` label comes off.
+
+```bash
+manifest board scan              # tasks worth a look (outside Agents, not held)
+manifest board scan --suggest TASK_ID --how "Draft the reply for your review"
+manifest board scan --done TASK_ID ...   # reviewed; skip for rescan_days
+manifest board scan --prompt     # the instructions an agent follows
+```
+
+Tasks already labelled `agent`, `could-agent` or `waiting`, sub-tasks, and
+tasks inside Agents are never listed. A reviewed task is not listed again for
+`rescan_days` (30), and one scan lists at most `max_tasks` (40).
+
+The scan does not run until you schedule it. To turn it on, run the prompt
+through an agent once a day from a timer on one machine, for example:
+
+```bash
+claude -p "$(manifest board scan --prompt)"
+```
+
+as a daily launchd job or systemd timer, alongside `manifest board sync`. Set
+`scan: {suggest_label: ""}` to switch suggestions off.
 
 ## Credentials
 

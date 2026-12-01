@@ -94,8 +94,12 @@ def from_move(
 
 def from_completion(item_id: str, deleted: bool, now: float | None = None) -> Directive:
     """The card was checked off (or deleted): treat it as archive."""
+    return from_removal(item_id, "delete" if deleted else "complete", now)
+
+
+def from_removal(item_id: str, origin: str, now: float | None = None) -> Directive:
+    """The card left the board (checked off, deleted, or moved out): archive."""
     stamp = now if now is not None else time.time()
-    origin = "delete" if deleted else "complete"
     return Directive(
         directive_id=f"{origin}:{item_id}",
         item_id=item_id,

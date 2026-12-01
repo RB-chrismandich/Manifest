@@ -27,6 +27,7 @@ def test_plan_on_empty_account_lists_everything_and_writes_nothing(fake, config)
     assert config.column_names() == ["Up next", "Working", "Needs you", "Done"]
     assert sum(entry.startswith("create section") for entry in planned) == streams * 4
     assert "create label 'agent'" in planned
+    assert "create label 'could-agent'" in planned
     assert fake.calls == []
 
 
@@ -84,12 +85,11 @@ def test_steps_that_share_a_column_share_its_section(layout):
 def test_needs_you_filter_is_planned_then_created_once(fake, config):
     planned = plan_filter(fake, config)
 
-    assert planned == ["create filter 'Agents: Needs you' (##Agents & /Needs you)"]
+    query = "(##Agents & /Needs you) | @could-agent"
+    assert planned == [f"create filter 'Agents: Needs you' ({query})"]
     assert fake.calls == []
     assert ensure_filter(fake, config) is True
-    assert fake.find("filters", name="Agents: Needs you")[0]["query"] == (
-        "##Agents & /Needs you"
-    )
+    assert fake.find("filters", name="Agents: Needs you")[0]["query"] == query
     assert ensure_filter(fake, config) is False
     assert plan_filter(fake, config) == []
 

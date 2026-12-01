@@ -19,12 +19,13 @@ never mistaken for a handoff.
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 
 from manifest_agent.board.config import BoardConfig
 from manifest_agent.board.ledger import HandoffLink, LedgerState
 from manifest_agent.board.model import Action, Directive, Step, WorkItem
 from manifest_agent.board.structure import Layout, ensure_labels
-from manifest_agent.board.sync import SyncReport
+from manifest_agent.board.sync import SyncReport, no_checkpoint
 from manifest_agent.board.todoist import TodoistClient
 
 ITEM_PREFIX = "gtd-"
@@ -33,11 +34,16 @@ _TITLE_LIMIT = 120
 
 class GtdHandoff:
     def __init__(
-        self, client: TodoistClient, config: BoardConfig, layout: Layout
+        self,
+        client: TodoistClient,
+        config: BoardConfig,
+        layout: Layout,
+        checkpoint: Callable[[], None] = no_checkpoint,
     ) -> None:
         self.client = client
         self.config = config
         self.layout = layout
+        self.checkpoint = checkpoint  # persist the ledger; see BoardSync
 
     @property
     def enabled(self) -> bool:
@@ -51,6 +57,7 @@ class GtdHandoff:
         wanted = self.config.handoff.device
         if not self.enabled or (wanted and wanted != self.config.device):
             return report
+        self._retry_labels(state)
         candidates = [
             task
             for task in self.client.list_objects(
@@ -66,16 +73,40 @@ class GtdHandoff:
         projects = {str(row["id"]): row for row in self.client.list_objects("projects")}
         for task in candidates:
             item = self._item(task, projects)
-            labels = [str(label) for label in task.get("labels") or []]
-            added = [waiting] if waiting else []
-            if added:
-                self.client.update_task(str(task["id"]), {"labels": labels + added})
+            # Record the handoff before touching the task, so no failure can
+            # leave a labelled task with no card; the label write is retried.
             state.items[item.item_id] = item
-            state.handoffs[item.item_id] = HandoffLink(
-                task_id=str(task["id"]), labels_added=added
+            link = HandoffLink(
+                task_id=str(task["id"]),
+                labels_added=[waiting] if waiting else [],
+                labels_pending=True,
             )
+            state.handoffs[item.item_id] = link
+            self.checkpoint()
+            self._label(link, task)
             report.handed_off.append(item.item_id)
         return report
+
+    def _retry_labels(self, state: LedgerState) -> None:
+        """Finish label writes that an earlier sync recorded but did not make."""
+        for link in state.handoffs.values():
+            if link.status != "open" or not link.labels_pending:
+                continue
+            task = self.client.get_task(link.task_id)
+            if task is None or task.get("checked") or task.get("is_deleted"):
+                continue  # reconcile retires it
+            ensure_labels(self.client, self.layout, link.labels_added)
+            self._label(link, task)
+
+    def _label(self, link: HandoffLink, task: dict) -> None:
+        """Add the labels this handoff owns and drop the scan's suggestion."""
+        labels = [str(label) for label in task.get("labels") or []]
+        wanted = [label for label in labels if label != self.config.scan.suggest_label]
+        wanted += [label for label in link.labels_added if label not in wanted]
+        if wanted != labels:
+            self.client.update_task(link.task_id, {"labels": wanted})
+        link.labels_pending = False
+        self.checkpoint()
 
     def reconcile(
         self,
@@ -102,9 +133,11 @@ class GtdHandoff:
                 self.client.set_task_completed(link.task_id, True)
                 link.status = "closed"
                 report.gtd_closed.append(item_id)
+                self.checkpoint()
             elif card is not None and card.completed:
                 self._hand_back(link, task)
                 report.gtd_returned.append(item_id)
+                self.checkpoint()
         return report
 
     def _is_new(self, state: LedgerState, task: dict) -> bool:

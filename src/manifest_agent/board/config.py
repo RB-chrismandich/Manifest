@@ -41,6 +41,13 @@ class HandoffConfig:
 
 
 @dataclass(frozen=True)
+class ScanConfig:
+    suggest_label: str = ""
+    rescan_days: float = 30.0
+    max_tasks: int = 40
+
+
+@dataclass(frozen=True)
 class BoardConfig:
     """Resolved board layout. Every name here is a Todoist display name."""
 
@@ -57,6 +64,7 @@ class BoardConfig:
     needs_you_filter: str = ""
     done_archive_hours: float = 0.0
     handoff: HandoffConfig = field(default_factory=HandoffConfig)
+    scan: ScanConfig = field(default_factory=ScanConfig)
 
     def workstream(self, key: str | None) -> Workstream:
         wanted = key or self.default_workstream
@@ -78,7 +86,10 @@ class BoardConfig:
         return None
 
     def needs_you_query(self) -> str:
-        return f"##{self.root_project} & /{self.columns[Step.REVIEW]}"
+        board = f"##{self.root_project} & /{self.columns[Step.REVIEW]}"
+        if self.scan.suggest_label:
+            return f"({board}) | @{self.scan.suggest_label}"
+        return board
 
     def labels_for(
         self, device: str, harness: str, step: Step | None = None
@@ -146,6 +157,7 @@ def _build(data: Mapping[str, Any]) -> BoardConfig:
         needs_you_filter=str(data.get("needs_you_filter") or ""),
         done_archive_hours=float(data.get("done_archive_hours") or 0),
         handoff=_build_handoff(data.get("handoff") or {}),
+        scan=_build_scan(data.get("scan") or {}),
     )
     config.workstream(config.default_workstream)
     for key in config.handoff.projects.values():
@@ -162,4 +174,12 @@ def _build_handoff(data: Mapping[str, Any]) -> HandoffConfig:
         waiting_label=str(data.get("waiting_label") or ""),
         device=str(data.get("device") or ""),
         projects={str(name): str(key) for name, key in projects.items()},
+    )
+
+
+def _build_scan(data: Mapping[str, Any]) -> ScanConfig:
+    return ScanConfig(
+        suggest_label=str(data.get("suggest_label") or ""),
+        rescan_days=float(data.get("rescan_days") or 30),
+        max_tasks=int(data.get("max_tasks") or 40),
     )

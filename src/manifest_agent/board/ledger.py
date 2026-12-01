@@ -53,6 +53,7 @@ class HandoffLink:
     task_id: str
     labels_added: list[str] = field(default_factory=list)
     status: str = "open"  # open | closed (agent finished) | returned | gone
+    labels_pending: bool = False  # recorded, but the label write has not landed
 
     def to_dict(self) -> dict[str, Any]:
         return dict(self.__dict__)
@@ -64,6 +65,7 @@ class LedgerState:
     cards: dict[str, CardLink] = field(default_factory=dict)
     inbox: list[Directive] = field(default_factory=list)
     handoffs: dict[str, HandoffLink] = field(default_factory=dict)  # item id ->
+    scanned: dict[str, float] = field(default_factory=dict)  # task id -> when
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -72,6 +74,7 @@ class LedgerState:
             "cards": {key: card.to_dict() for key, card in self.cards.items()},
             "inbox": [directive.to_dict() for directive in self.inbox],
             "handoffs": {key: link.to_dict() for key, link in self.handoffs.items()},
+            "scanned": dict(self.scanned),
         }
 
     @classmethod
@@ -90,6 +93,9 @@ class LedgerState:
             handoffs={
                 key: HandoffLink(**value)
                 for key, value in data.get("handoffs", {}).items()
+            },
+            scanned={
+                str(key): float(value) for key, value in data.get("scanned", {}).items()
             },
         )
 
@@ -111,6 +117,7 @@ class Ledger:
 
     def __init__(self, path: Path | None = None) -> None:
         self.path = path or default_ledger_path()
+        self._held = False
 
     def read(self) -> LedgerState:
         if not self.path.is_file():
@@ -125,11 +132,23 @@ class Ledger:
         try:
             fcntl.flock(descriptor, fcntl.LOCK_EX)
             state = self.read()
+            self._held = True
             yield state
             self._write(state)
         finally:
+            self._held = False
             fcntl.flock(descriptor, fcntl.LOCK_UN)
             os.close(descriptor)
+
+    def save(self, state: LedgerState) -> None:
+        """Persist mid-transaction, after a remote write (a checkpoint).
+
+        Only valid inside :meth:`transaction`, which holds the lock; if the
+        transaction later fails, everything saved here is kept.
+        """
+        if not self._held:
+            raise RuntimeError("Ledger.save is only valid inside transaction()")
+        self._write(state)
 
     def _write(self, state: LedgerState) -> None:
         payload = json.dumps(state.to_dict(), indent=2, sort_keys=True)

@@ -14,9 +14,14 @@
   `/move-on`, `/review <harness>`, `/retry`, `/pause`, or free-text steering)
   come back as directives agents read from `manifest board inbox`. Putting the
   `agent` label on a task in your own projects hands it off: it gets a card,
-  your `waiting` label, and is checked off when the card reaches Done. Setup
-  and sync have plan/dry-run modes; outside the board root only handed-off
-  tasks are read or changed. See `docs/BOARD.md`.
+  your `waiting` label, and is checked off when the card reaches Done.
+  `manifest board scan` lets a daily agent suggest which of your own tasks it
+  could finish (a `could-agent` label and one comment; nothing is handed off
+  until you swap it for `agent`). Sync reads Todoist before writing, scopes
+  every write to the card's live project, and saves the ledger after each
+  remote write so a failed run never duplicates cards or strands a handoff.
+  Setup and sync have plan/dry-run modes; outside the board root only
+  handed-off and suggested tasks are read or changed. See `docs/BOARD.md`.
 
 - Make harness removal complete and durable. Cursor now records ownership of
   the canonical `manifest` marketplace and the `manifest-<name>` MCP entries it

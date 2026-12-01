@@ -75,6 +75,16 @@ handoff:
   # Unlisted projects use a workstream whose name matches, else the default.
   projects: {}
 
+# Daily scan: an agent reads your own tasks (never the board) and marks the
+# ones it thinks it could finish with suggest_label plus a short comment on how.
+# Nothing is handed off until you swap suggest_label for the agent label.
+# Suggestions show in the Needs you filter. A task is looked at again only
+# after rescan_days. Run it with `manifest board scan` (see docs/BOARD.md).
+scan:
+  suggest_label: could-agent
+  rescan_days: 30
+  max_tasks: 40
+
 # Comments posted by Manifest start with this marker; pull ignores them so an
 # agent never steers itself. Human comments are everything else.
 bot_marker: "[manifest]"

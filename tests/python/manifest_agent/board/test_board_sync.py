@@ -142,16 +142,44 @@ def test_deleted_card_archives(engine, state, fake):
     assert (directive.action, directive.origin) == (Action.ARCHIVE, "delete")
 
 
-def test_card_moved_out_of_the_board_is_never_touched(engine, state, fake):
-    engine.push(state)
+def test_card_moved_out_in_todoist_is_retired_and_never_written(
+    engine, state, layout, fake
+):
+    """The live project decides scope, not the ledger's cached project."""
+    state.items["fix-login"] = _item(Step.DONE)
+    engine.push(state, now=0.0)
     card = state.cards["fix-login"]
     outside = fake.find("projects", name="Home & Family")[0]["id"]
-    card.project_id = outside
+    fake.objects["tasks"][card.task_id]["project_id"] = outside  # remote move only
+    assert card.project_id == layout.projects["dev"]
+    fake.calls.clear()
 
+    state.items["fix-login"] = _item(Step.REVIEW, title="Renamed")
+    pushed = engine.push(state, now=1.0)
+    archived = engine.archive_done(state, now=10 * DAY)
     with pytest.raises(ScopeError):
-        engine.push(state)
-    with pytest.raises(ScopeError):
-        engine.pull(state)
+        engine.comment(card, "late note", author="claude-code")
+
+    assert (pushed.moved, pushed.updated, archived.archived) == ([], [], [])
+    assert fake.calls == []
+    directives = engine.pull(state, now=2.0).directives
+    assert [(d.action, d.origin) for d in directives] == [(Action.ARCHIVE, "moved")]
+    assert card.completed is True
+    assert card.project_id == outside
+    engine.push(state)
+    assert fake.calls == []
+    assert fake.objects["tasks"][card.task_id]["content"] == "Fix login redirect"
+
+
+def test_push_skips_a_card_deleted_in_todoist(engine, state, fake):
+    engine.push(state)
+    del fake.objects["tasks"][state.cards["fix-login"].task_id]
+    state.items["fix-login"] = _item(Step.REVIEW, summary="PR open")
+    fake.calls.clear()
+
+    report = engine.push(state)
+
+    assert (report.moved, report.updated, fake.calls) == ([], [], [])
 
 
 def test_workstream_routing(engine, layout, fake):

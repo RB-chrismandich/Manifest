@@ -14,6 +14,7 @@ from manifest_agent.board.dryrun import DryRunClient
 from manifest_agent.board.handoff import GtdHandoff
 from manifest_agent.board.ledger import Ledger, LedgerState
 from manifest_agent.board.model import Action, Directive, Step, WorkItem
+from manifest_agent.board.scan import ScanError, TaskScan, mark_scanned, scan_prompt
 from manifest_agent.board.sources import import_delegate_jobs
 from manifest_agent.board.structure import (
     Layout,
@@ -40,7 +41,7 @@ def _http_client() -> TodoistClient:
 # Tests replace this to drive the CLI against an in-memory fake.
 client_factory: Callable[[], TodoistClient] = _http_client
 
-_FAILURES = (TodoistError, LayoutMissing, ScopeError, ValueError)
+_FAILURES = (TodoistError, LayoutMissing, ScopeError, ScanError, ValueError)
 
 
 def _emit(payload: Any, as_json: bool, lines: list[str]) -> None:
@@ -146,7 +147,8 @@ def sync(dry_run: bool, no_delegate: bool, as_json: bool) -> None:
             report_, writes = _dry_sync(ledger.read(), config, no_delegate)
         else:
             with ledger.transaction() as state:
-                report_, writes = _sync(state, config, no_delegate), []
+                save = lambda: ledger.save(state)  # noqa: E731
+                report_, writes = _sync(state, config, no_delegate, save), []
     except _FAILURES as error:
         raise click.ClickException(str(error)) from error
     lines = [
@@ -162,11 +164,17 @@ def sync(dry_run: bool, no_delegate: bool, as_json: bool) -> None:
     _emit({**report_.to_dict(), "dry_run": dry_run, "writes": writes}, as_json, lines)
 
 
-def _sync(state: LedgerState, config: BoardConfig, no_delegate: bool) -> SyncReport:
+def _sync(
+    state: LedgerState,
+    config: BoardConfig,
+    no_delegate: bool,
+    checkpoint: Callable[[], None],
+) -> SyncReport:
     if not no_delegate:
         import_delegate_jobs(state, config)
     client = client_factory()
-    return _run(client, config, load_layout(client, config), state)
+    layout = load_layout(client, config)
+    return _run(client, config, layout, state, checkpoint)
 
 
 def _dry_sync(
@@ -179,14 +187,22 @@ def _dry_sync(
 
 
 def _run(
-    client: TodoistClient, config: BoardConfig, layout: Layout, state: LedgerState
+    client: TodoistClient,
+    config: BoardConfig,
+    layout: Layout,
+    state: LedgerState,
+    checkpoint: Callable[[], None] = lambda: None,
 ) -> SyncReport:
-    """Take new handoffs, push, pull feedback, tidy Done, then settle handoffs."""
-    engine = BoardSync(client, config, layout)
-    handoff = GtdHandoff(client, config, layout)
+    """Take handoffs, pull feedback, push, tidy Done, then settle handoffs.
+
+    Pull runs before push so cards that were deleted, checked off, or moved
+    out of the board are retired before any write to them is tried.
+    """
+    engine = BoardSync(client, config, layout, checkpoint)
+    handoff = GtdHandoff(client, config, layout, checkpoint)
     report_ = handoff.intake(state)
-    engine.push(state, report_)
     engine.pull(state, report_)
+    engine.push(state, report_)
     engine.archive_done(state, report_)
     return handoff.reconcile(state, report_)
 
@@ -257,6 +273,48 @@ def comment(item_id: str, text: str, author: str) -> None:
     except _FAILURES as error:
         raise click.ClickException(str(error)) from error
     click.echo(f"commented on {item_id}")
+
+
+@board.command()
+@click.option("--suggest", "task_id", help="Suggest this task (needs --how).")
+@click.option("--how", default="", help="One sentence on how the agent would do it.")
+@click.option("--done", "reviewed", multiple=True, help="Mark task ids as reviewed.")
+@click.option("--prompt", "show_prompt", is_flag=True, help="Print the scan prompt.")
+@click.option("--json", "as_json", is_flag=True)
+def scan(
+    task_id: str | None,
+    how: str,
+    reviewed: tuple[str, ...],
+    show_prompt: bool,
+    as_json: bool,
+) -> None:
+    """Suggest which of your own tasks an agent could finish (daily scan).
+
+    With no options, lists tasks outside the board worth a look. An agent
+    reviews them and runs --suggest for each it could finish; nothing is
+    handed off until you swap the suggest label for the agent label.
+    """
+    config = load_config()
+    if show_prompt:
+        click.echo(scan_prompt(config))
+        return
+    try:
+        with Ledger().transaction() as state:
+            client = client_factory()
+            scanner = TaskScan(client, config, load_layout(client, config))
+            if task_id:
+                scanner.suggest(state, task_id, how)
+                click.echo(f"suggested {task_id} ({config.scan.suggest_label})")
+                return
+            if reviewed:
+                mark_scanned(state, list(reviewed))
+                click.echo(f"marked {len(reviewed)} reviewed")
+                return
+            found = scanner.candidates(state)
+    except _FAILURES as error:
+        raise click.ClickException(str(error)) from error
+    lines = [f"{row['task_id']}  [{row['project']}]  {row['content']}" for row in found]
+    _emit({"tasks": found}, as_json, lines or ["nothing to review"])
 
 
 @board.command()

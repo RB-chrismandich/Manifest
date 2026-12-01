@@ -124,10 +124,11 @@ def _walk(
         _walk_sections(client, config, layout, (stream.key, stream.name), planned)
         if create:
             _create_sections(client, config, layout, stream.key)
-    if config.agent_label not in layout.labels:
-        planned.append(f"create label {config.agent_label!r}")
-        if create:
-            ensure_labels(client, layout, [config.agent_label])
+    for label in (config.agent_label, config.scan.suggest_label):
+        if label and label not in layout.labels:
+            planned.append(f"create label {label!r}")
+            if create:
+                ensure_labels(client, layout, [label])
     return layout
 
 
@@ -173,7 +174,11 @@ def _plan_children(config: BoardConfig) -> list[str]:
         planned.extend(
             f"create section {stream.name}/{name}" for name in config.column_names()
         )
-    planned.append(f"create label {config.agent_label!r}")
+    planned.extend(
+        f"create label {label!r}"
+        for label in (config.agent_label, config.scan.suggest_label)
+        if label
+    )
     return planned
 
 
