@@ -1,8 +1,7 @@
-"""Directive parsing, ledger persistence, config, and delegate import."""
+"""Directive parsing, ledger persistence, and config."""
 
 from __future__ import annotations
 
-import json
 import stat
 
 import pytest
@@ -11,7 +10,6 @@ from manifest_agent.board import directives
 from manifest_agent.board.config import load_config
 from manifest_agent.board.ledger import CardLink, Ledger
 from manifest_agent.board.model import Action, Step, WorkItem
-from manifest_agent.board.sources import delegate_items, import_delegate_jobs
 from manifest_agent.board.todoist import TodoistError, resolve_token
 
 
@@ -83,44 +81,6 @@ def test_user_override_and_validation(xdg, tmp_path):
     assert config.root_project == "Bots"
     assert config.columns[Step.DONE] == "Shipped"
     assert config.columns[Step.QUEUED] == "Up next"
-
-
-def _job(root, workspace, job_id, prompt="Refactor the parser", **record):
-    job_dir = root / workspace / job_id
-    job_dir.mkdir(parents=True)
-    (job_dir / "record.json").write_text(
-        json.dumps({"job_id": job_id, "backend": "codex", **record}), "utf-8"
-    )
-    (job_dir / "prompt.txt").write_text(f"# {prompt}\nmore\n", "utf-8")
-
-
-def test_delegate_jobs_map_to_columns(config, xdg):
-    root = xdg / "delegations"
-    _job(root, "manifest-0123456789abcdef", "a" * 32, state="running", kind="task")
-    _job(root, "manifest-0123456789abcdef", "b" * 32, state="completed", kind="review")
-    _job(root, "manifest-0123456789abcdef", "c" * 32, state="failed", kind="gate")
-
-    items = {item.source_ref: item for item in delegate_items(config)}
-
-    assert set(items) == {"a" * 32, "b" * 32}
-    running = items["a" * 32]
-    assert running.step is Step.WORKING
-    assert running.title == "manifest: Refactor the parser"
-    assert (running.harness, running.device) == ("codex", "Mac Studio")
-    assert items["b" * 32].step is Step.DONE
-
-
-def test_archived_delegate_job_is_not_resurrected(config, xdg):
-    from manifest_agent.board.ledger import LedgerState
-
-    _job(xdg / "delegations", "w-0123456789abcdef", "d" * 32, state="running")
-    state = LedgerState()
-    assert import_delegate_jobs(state, config) == ["delegate-dddddddddddd"]
-    state.cards["delegate-dddddddddddd"] = CardLink("t", "p", "working", "working")
-    state.cards["delegate-dddddddddddd"].completed = True
-    del state.items["delegate-dddddddddddd"]
-
-    assert import_delegate_jobs(state, config) == []
 
 
 def test_token_file_must_be_private(xdg, monkeypatch):

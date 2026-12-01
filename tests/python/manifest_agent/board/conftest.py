@@ -15,7 +15,6 @@ from tests.python.manifest_agent.board._fake_todoist import FakeTodoist
 def xdg(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     for name in ("CONFIG", "STATE", "DATA", "CACHE"):
         monkeypatch.setenv(f"XDG_{name}_HOME", str(tmp_path / name.lower()))
-    monkeypatch.setenv("MANIFEST_DELEGATIONS_DIR", str(tmp_path / "delegations"))
     monkeypatch.delenv("TODOIST_API_TOKEN", raising=False)
     config_dir = tmp_path / "config" / "manifest"
     config_dir.mkdir(parents=True)

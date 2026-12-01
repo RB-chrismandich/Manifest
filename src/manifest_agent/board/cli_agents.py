@@ -12,7 +12,6 @@ import time
 import click
 
 from manifest_agent.board import hookconfig, remote, schedule
-from manifest_agent.board.actions import dispatch as run_dispatch
 from manifest_agent.board.config import BoardConfig, load_config
 from manifest_agent.board.hookio import CLIENTS, emit, handle, neutral_reply
 from manifest_agent.board.ledger import Ledger, LedgerState
@@ -166,23 +165,6 @@ def queue(as_json: bool) -> None:
     _cli()._emit([c.to_dict() for c in cards], as_json, lines or ["queue empty"])
 
 
-@click.command("dispatch")
-@click.option("--run", is_flag=True, help="Launch (default: show the plan).")
-@click.option("--json", "as_json", is_flag=True)
-def dispatch(run: bool, as_json: bool) -> None:
-    """Launch pending /review requests as read-only delegate reviews.
-
-    Without --run, only prints what would launch and why anything cannot.
-    """
-    config = load_config()
-    with locked(Ledger(), config) as state:
-        results = run_dispatch(state, config, run)
-    lines = [
-        f"{r.status}: {r.directive_id} ({r.item_id}) {r.detail}" for r in results
-    ] or ["no pending reviews"]
-    _cli()._emit([r.to_dict() for r in results], as_json, lines)
-
-
 @click.command("schedule")
 @click.argument("action", type=click.Choice(["show", "install", "remove"]))
 @click.option("--apply", is_flag=True, help="Write and load (or unload) for real.")
@@ -243,6 +225,6 @@ def smoke(apply: bool) -> None:
 
 
 def register(group: click.Group) -> None:
-    for command in (hook, hooks, claim, release, queue, dispatch, smoke):
+    for command in (hook, hooks, claim, release, queue, smoke):
         group.add_command(command)
     group.add_command(schedule_cmd, "schedule")

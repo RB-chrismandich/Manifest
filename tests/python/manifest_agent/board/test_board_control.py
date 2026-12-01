@@ -1,4 +1,4 @@
-"""Authorization, receipts, dispatch, claims across devices, and the schedule."""
+"""Authorization, receipts, claims across devices, and the schedule."""
 
 from __future__ import annotations
 
@@ -10,8 +10,6 @@ from click.testing import CliRunner
 
 import manifest_agent.board.cli as board_cli
 from manifest_agent.board import remote, schedule
-from manifest_agent.board.actions import dispatch
-from manifest_agent.board.config import load_config
 from manifest_agent.board.ledger import Ledger
 from manifest_agent.cli import cli
 from tests.python.manifest_agent.board._fake_todoist import OWNER_UID
@@ -130,72 +128,38 @@ def test_receipts_can_be_turned_off(run, fake, xdg):
     assert _bot_comments(fake, _card(fake, "Job A")["id"]) == []
 
 
-# -- dispatch ----------------------------------------------------------------
+# -- reviews are queued, never launched -----------------------------------
 
 
-def _review_pending(run, fake, workdir: Path, harness="omp"):
-    run(
-        "report",
-        "--item",
-        "a",
-        "--title",
-        "Job A",
-        "--harness",
-        harness,
-        "--session",
-        "s1",
-    )
-    with Ledger().transaction() as state:
-        item = state.items["a"]
-        state.items["a"] = type(item)(**{**item.to_dict(), "workdir": str(workdir)})
+def _queue_review(run, fake) -> str:
+    run("report", "--item", "a", "--title", "Job A", "--harness", "omp")
     run("sync")
-    fake.human_comment(_card(fake, "Job A")["id"], "/review codex")
+    task = _card(fake, "Job A")
+    fake.human_comment(task["id"], "/review codex")
     run("sync")
+    (note,) = _bot_comments(fake, task["id"])
+    return note
 
 
-def test_dispatch_reports_unsupported_without_delegate(run, fake, tmp_path):
-    _review_pending(run, fake, tmp_path)
-    (row,) = json.loads(run("dispatch", "--json"))
-    assert row["status"] == "unsupported" and "dispatch.delegate" in row["detail"]
-    assert Ledger().read().inbox  # still pending: nothing was done
+def test_review_receipt_names_the_harness_and_how_it_is_picked_up(run, fake):
+    note = _queue_review(run, fake)
+    assert "Manifest never starts one" in note
+    assert "manifest board inbox --harness codex" in note
+    assert "delegate" not in note.lower()
+    (pending,) = json.loads(run("inbox", "--harness", "codex", "--json"))
+    assert pending["action"] == "peer_review"  # waits for a codex agent
 
 
-def test_dispatch_runs_a_read_only_delegate_review(run, fake, xdg, tmp_path):
-    delegate = tmp_path / "delegate.py"
-    delegate.write_text("", "utf-8")
-    _device(xdg, "Mac Studio", f"dispatch:\n  delegate: {delegate}\n")
-    _review_pending(run, fake, tmp_path)
-    calls = []
-
-    def runner(command, cwd):
-        calls.append((list(command), cwd))
-        return 0, "job-123"
-
-    with Ledger().transaction() as state:
-        planned = dispatch(state, load_config(), run=False, runner=runner)
-        assert planned[0].status == "planned" and calls == []
-        (done,) = dispatch(state, load_config(), run=True, runner=runner)
-    assert done.status == "launched" and done.detail == "job-123"
-    command, cwd = calls[0]
-    assert command[1:] == [
-        str(delegate),
-        "review",
-        "--backend",
-        "codex",
-        "--background",
-    ]
-    assert cwd == str(tmp_path)
-    assert Ledger().read().inbox == []  # acked by dispatch
+def test_there_is_no_dispatch_command(run):
+    run("dispatch", code=2)
 
 
-def test_failed_dispatch_stays_pending(run, fake, xdg, tmp_path):
-    delegate = tmp_path / "delegate.py"
-    delegate.write_text("", "utf-8")
-    _device(xdg, "Mac Studio", f"dispatch:\n  delegate: {delegate}\n")
-    _review_pending(run, fake, tmp_path)
-    with Ledger().transaction() as state:
-        (row,) = dispatch(state, load_config(), True, lambda c, d: (2, "unknown"))
-    assert row.status == "failed" and Ledger().read().inbox
+def test_an_old_dispatch_delegate_setting_launches_nothing(run, fake, xdg, tmp_path):
+    reviewer = tmp_path / "delegate.py"
+    reviewer.write_text("raise SystemExit('must not run')\n", "utf-8")
+    _device(xdg, "Mac Studio", f"dispatch:\n  delegate: {reviewer}\n")
+    assert "No reviewer has been launched" in _queue_review(run, fake)
+    assert Ledger().read().inbox  # still waiting for an agent, not acked
 
 
 # -- claims across devices ---------------------------------------------------

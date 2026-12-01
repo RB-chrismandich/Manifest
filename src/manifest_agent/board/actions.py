@@ -3,43 +3,21 @@
 Receipts
     After a pull, a command that controls an agent gets one ``[manifest]``
     reply on its card saying what happens next, so the board never implies
-    more than was done: a /review says whether a reviewer was launched or
-    only queued, a /cancel says how it reaches the agent, and a command from
-    someone outside ``control.authorized_users`` says it went through as a
-    plain note.
-
-Dispatch
-    ``manifest board dispatch`` is the only thing that launches anything.
-    It turns each pending /review into a read-only manifest-delegate review
-    (``delegate.py review --backend <harness> --background``) run in the
-    session's working directory, and only when ``dispatch.delegate`` points
-    at delegate.py on this device. Every other case is reported as
-    unsupported with the reason; nothing falls back to another route.
+    more than was done: a /review says it was only queued for the named
+    harness (Manifest launches no reviewer), a /cancel says how it reaches
+    the agent, and a command from someone outside
+    ``control.authorized_users`` says it went through as a plain note.
 """
 
 from __future__ import annotations
-
-import subprocess
-import sys
-import time
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
-from pathlib import Path
 
 from manifest_agent.board.config import BoardConfig
 from manifest_agent.board.ledger import LedgerState
 from manifest_agent.board.model import Action, Directive, WorkItem
 from manifest_agent.board.sync import BoardSync, ScopeError, SyncReport
 
-Runner = Callable[[Sequence[str], str], tuple[int, str]]
-
 
 def _stop_receipt(item: WorkItem, verb: str) -> str:
-    if item.source == "delegate":
-        return (
-            f"{verb} recorded on {item.device}. Delegate jobs are not stopped from "
-            f"the board; run delegate.py cancel {item.source_ref} in its workspace."
-        )
     if item.session:
         return (
             f"{verb} recorded for the {item.harness} session on {item.device}. It "
@@ -52,16 +30,12 @@ def _stop_receipt(item: WorkItem, verb: str) -> str:
     )
 
 
-def _review_receipt(config: BoardConfig, item: WorkItem, harness: str) -> str:
-    if config.dispatch.delegate and item.workdir:
-        return (
-            f"Review by {harness} queued on {item.device}. It starts as a "
-            "read-only delegate review the next time manifest board dispatch "
-            "--run runs there; no reviewer has started yet."
-        )
+def _review_receipt(item: WorkItem, harness: str) -> str:
     return (
-        f"Review by {harness} queued for {harness} agents on {item.device}. "
-        "No reviewer has been launched: dispatch is not set up for this card."
+        f"Review by {harness} queued on this card. No reviewer has been launched: "
+        f"Manifest never starts one. The next {harness} session on {item.device} "
+        "with the board hooks sees it at a hook event, or an agent there can "
+        f"pick it up with manifest board inbox --harness {harness}."
     )
 
 
@@ -82,7 +56,7 @@ def receipt_text(
     if directive.action is Action.PAUSE and directive.origin == "comment":
         return _stop_receipt(item, "Pause")
     if directive.action is Action.PEER_REVIEW:
-        return _review_receipt(config, item, directive.target_harness or "unknown")
+        return _review_receipt(item, directive.target_harness or "unknown")
     return None
 
 
@@ -109,75 +83,3 @@ def post_receipts(
         engine.checkpoint()
     del state.receipts[:-500]
     return posted
-
-
-# -- dispatch ----------------------------------------------------------------
-
-
-@dataclass
-class Dispatch:
-    directive_id: str
-    item_id: str
-    status: str  # planned | launched | failed | unsupported
-    detail: str
-    command: list[str]
-
-    def to_dict(self) -> dict:
-        return dict(self.__dict__)
-
-
-def default_runner(command: Sequence[str], cwd: str) -> tuple[int, str]:
-    done = subprocess.run(
-        list(command),
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        timeout=120,
-        check=False,
-    )
-    return done.returncode, (done.stdout or done.stderr).strip()[-500:]
-
-
-def _plan(state: LedgerState, config: BoardConfig, directive: Directive) -> Dispatch:
-    item = state.items.get(directive.item_id)
-    harness = directive.target_harness or ""
-    base = Dispatch(directive.directive_id, directive.item_id, "unsupported", "", [])
-    delegate = config.dispatch.delegate
-    if not delegate or not Path(delegate).expanduser().is_file():
-        base.detail = "dispatch.delegate is not set to delegate.py on this device"
-    elif item is None or not item.workdir or not Path(item.workdir).is_dir():
-        base.detail = "the card has no working directory on this device"
-    elif not harness:
-        base.detail = "/review named no reviewer harness"
-    else:
-        base.status = "planned"
-        base.command = [
-            sys.executable,
-            str(Path(delegate).expanduser()),
-            "review",
-            "--backend",
-            harness,
-            "--background",
-        ]
-        base.detail = item.workdir
-    return base
-
-
-def dispatch(
-    state: LedgerState,
-    config: BoardConfig,
-    run: bool,
-    runner: Runner = default_runner,
-) -> list[Dispatch]:
-    """Plan (or with ``run``, launch) every pending /review on this device."""
-    results = []
-    for directive in [d for d in state.inbox if d.action is Action.PEER_REVIEW]:
-        planned = _plan(state, config, directive)
-        if run and planned.status == "planned":
-            code, output = runner(planned.command, planned.detail)
-            planned.status = "launched" if code == 0 else "failed"
-            planned.detail = output or f"exit {code}"
-            if code == 0:
-                state.ack({directive.directive_id}, by="dispatch", at=time.time())
-        results.append(planned)
-    return results

@@ -19,7 +19,6 @@ from manifest_agent.board.model import Action, Directive, Step
 from manifest_agent.board.reports import locked, record, session_item_id
 from manifest_agent.board.routing import for_session
 from manifest_agent.board.scan import ScanError, TaskScan, mark_scanned, scan_prompt
-from manifest_agent.board.sources import import_delegate_jobs
 from manifest_agent.board.structure import (
     Layout,
     LayoutMissing,
@@ -128,28 +127,25 @@ def report(item_id: str | None, **fields: Any) -> None:
 
 @board.command()
 @click.option("--dry-run", is_flag=True, help="Read Todoist, write nothing.")
-@click.option("--no-delegate", is_flag=True, help="Skip delegate job import.")
 @click.option(
     "--if-idle", is_flag=True, help="Exit at once if another sync is running."
 )
 @click.option("--quiet", is_flag=True, help="Print nothing unless something failed.")
 @click.option("--json", "as_json", is_flag=True)
-def sync(
-    dry_run: bool, no_delegate: bool, if_idle: bool, quiet: bool, as_json: bool
-) -> None:
+def sync(dry_run: bool, if_idle: bool, quiet: bool, as_json: bool) -> None:
     """Pull moves, completions, and comments, then push local items to Todoist."""
     config = load_config()
     ledger = Ledger()
     try:
         if dry_run:
-            report_, writes = _dry_sync(ledger.read(), config, no_delegate)
+            report_, writes = _dry_sync(ledger.read(), config)
         else:
             with (
                 exclusive(ledger.path.with_name("sync.lock"), 0 if if_idle else None),
                 locked(ledger, config) as state,
             ):
                 save = lambda: ledger.save(state)  # noqa: E731
-                report_, writes = _sync(state, config, no_delegate, save), []
+                report_, writes = _sync(state, config, save), []
     except LockBusy:
         if not quiet:
             click.echo("another board sync is running; skipped")
@@ -175,21 +171,14 @@ def sync(
 def _sync(
     state: LedgerState,
     config: BoardConfig,
-    no_delegate: bool,
     checkpoint: Callable[[], None],
 ) -> SyncReport:
-    if not no_delegate:
-        import_delegate_jobs(state, config)
     client = client_factory()
     layout = load_layout(client, config)
     return _run(client, config, layout, state, checkpoint)
 
 
-def _dry_sync(
-    state: LedgerState, config: BoardConfig, no_delegate: bool
-) -> tuple[SyncReport, list[str]]:
-    if not no_delegate:
-        import_delegate_jobs(state, config)
+def _dry_sync(state: LedgerState, config: BoardConfig) -> tuple[SyncReport, list[str]]:
     client = DryRunClient(client_factory())
     return _run(client, config, apply_layout(client, config), state), client.writes
 

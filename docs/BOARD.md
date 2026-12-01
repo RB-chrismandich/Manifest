@@ -11,10 +11,10 @@ ask for a peer review without opening a terminal.
 - **Who can take part**: any local agent or harness that can run the installed
   `manifest` CLI and reach that machine's ledger. Claude Code, Codex, Gemini CLI
   and Antigravity can report automatically through their own hooks; others call
-  `report`, `inbox` and `ack`. Delegate jobs are imported.
+  `report`, `inbox` and `ack`.
 - **Directives are delivered, not executed**: `/cancel`, `/review codex` and the
-  rest reach the owning session, through its hooks or its inbox. `/review`
-  launches a reviewer only if you run `manifest board dispatch --run`.
+  rest reach the owning session, through its hooks or its inbox. Manifest never
+  launches a reviewer; `/review codex` waits for a Codex session to pick it up.
 - **Handoffs wait to be claimed**: a task handed off with the `agent` label
   becomes an `unassigned` card in Up next until an agent claims it with
   `manifest board claim`.
@@ -22,7 +22,7 @@ ask for a peer review without opening a terminal.
   comment on cards through Todoist's own connector, and Manifest hosts nothing
   for them.
 
-Hooks, the periodic sync, claims, dispatch, chat clients, the live smoke test and
+Hooks, the periodic sync, claims, reviews, chat clients, the live smoke test and
 a compatibility matrix per client and operating system are in
 [BOARD_AGENTS.md](BOARD_AGENTS.md).
 
@@ -86,11 +86,6 @@ manifest board report --item fix-login --title "Fix login redirect" \
 `report` only writes the local ledger (`~/.local/state/manifest/board/`), so it
 is safe to call from hooks and never blocks on the network. `--item` is any
 stable id for the piece of work; later reports update the same card.
-
-Delegate jobs (`manifest-delegate`) are imported automatically on every sync:
-queued -> Up next, running -> Working, completed task -> Needs you,
-failed/timeout -> Needs you with `blocked`, cancelled or completed review ->
-Done.
 
 ## Syncing
 

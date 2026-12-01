@@ -96,13 +96,9 @@ control:
   # Reply on the card with a "[manifest]" note saying what a command did.
   receipts: true
 
-# What this device may launch for board feedback.
+# Manifest launches nothing for board feedback: a /review is only queued for
+# the named harness, which picks it up through its hooks or inbox.
 dispatch:
-  # Path to manifest-delegate's scripts/delegate.py on this device. When set,
-  # `manifest board dispatch --run` starts each /review as a read-only
-  # delegate review in the session's working directory. Empty: a /review is
-  # only queued for the named harness, and nothing is launched.
-  delegate: ""
   # Minutes between runs of the periodic sync (`manifest board schedule`).
   sync_interval_minutes: 10
 

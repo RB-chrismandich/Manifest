@@ -3,8 +3,8 @@
 ## Unreleased
 
 - Add `manifest board`, a Todoist kanban view of agent work. Agents record
-  state with `manifest board report` (local ledger, no network) and delegate
-  jobs are imported automatically; `manifest board sync` mirrors items onto one
+  state with `manifest board report` (local ledger, no network);
+  `manifest board sync` mirrors items onto one
   board project per workstream (Dev fleet, Admin assistant, Projects, Wishlist,
   Research desk, Family and home, Maker builds, ReefBytes ops) under a single
   `Agents` root, with four columns (Up next, Working, Needs you, Done), a
@@ -29,8 +29,9 @@
   ledgers, and logged acks. Comment commands count only from the token's owner
   or `control.authorized_users`, and Manifest posts a receipt saying what will
   happen. `schedule install --apply` adds a systemd or launchd sync job that
-  never overlaps; `claim`/`release`/`queue` let one device take a handoff;
-  `dispatch --run` launches `/review` as a read-only delegate review.
+  never overlaps; `claim`/`release`/`queue` let one device take a handoff.
+  `/review <harness>` is only queued for that harness; Manifest launches no
+  reviewer and does not read delegate job files.
   Chat clients such as ChatGPT and Claude.ai steer through Todoist's own
   connector by commenting on cards; Manifest hosts nothing. `manifest board
   smoke --apply` runs a live check in a throwaway project and deletes it. See

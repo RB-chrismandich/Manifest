@@ -46,8 +46,8 @@ class WorkItem:
 
     ``item_id`` is stable across reports from the same agent run. ``source`` and
     ``source_ref`` say where the item came from (``report`` for an agent that
-    called ``manifest board report``; ``delegate`` plus a job id for a delegate
-    job) so directives can be executed against the right system. ``session`` is
+    called ``manifest board report``, ``gtd`` plus a task id for a handoff) so
+    directives can be executed against the right system. ``session`` is
     the harness's own session id when a hook (or ``--session``) supplied one;
     directives for the item are routed to that session.
     """

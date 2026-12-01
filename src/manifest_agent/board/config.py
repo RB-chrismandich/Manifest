@@ -55,7 +55,6 @@ class ControlConfig:
 
 @dataclass(frozen=True)
 class DispatchConfig:
-    delegate: str = ""  # path to manifest-delegate's scripts/delegate.py
     sync_interval_minutes: int = 10
 
 
@@ -215,6 +214,4 @@ def _build_dispatch(data: Mapping[str, Any]) -> DispatchConfig:
     interval = int(data.get("sync_interval_minutes") or 10)
     if interval < 1:
         raise ValueError("dispatch.sync_interval_minutes must be at least 1")
-    return DispatchConfig(
-        delegate=str(data.get("delegate") or ""), sync_interval_minutes=interval
-    )
+    return DispatchConfig(sync_interval_minutes=interval)

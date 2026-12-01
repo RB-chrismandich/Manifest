@@ -48,7 +48,12 @@ def _report(board, item, title, step="working"):
 
 
 def _sync(board):
-    return json.loads(board("sync", "--json", "--no-delegate").output)
+    return json.loads(
+        board(
+            "sync",
+            "--json",
+        ).output
+    )
 
 
 @pytest.fixture
@@ -106,7 +111,7 @@ def test_failure_after_a_create_never_duplicates_the_card(board, fake, fail_on):
     _report(board, "b", "Card B")
     restore = fail_on("create_object", 2, kind="tasks")
 
-    assert board("sync", "--no-delegate", ok=False).exit_code != 0
+    assert board("sync", ok=False).exit_code != 0
     assert set(Ledger().read().cards) == {"a"}  # A's create was kept
     restore()
     _sync(board)
@@ -119,7 +124,7 @@ def test_a_create_whose_reply_was_lost_is_adopted_not_duplicated(board, fake, fa
     _report(board, "a", "Card A")
     restore = fail_on("create_object", 1, after=True, kind="tasks")
 
-    assert board("sync", "--no-delegate", ok=False).exit_code != 0
+    assert board("sync", ok=False).exit_code != 0
     assert Ledger().read().cards == {}
     restore()
     sync = _sync(board)
@@ -134,7 +139,7 @@ def test_an_adopted_card_gets_the_report_made_after_the_lost_reply(
 ):
     _report(board, "a", "Card A")
     restore = fail_on("create_object", 1, after=True, kind="tasks")
-    assert board("sync", "--no-delegate", ok=False).exit_code != 0
+    assert board("sync", ok=False).exit_code != 0
     restore()
     board("report", "--item", "a", "--step", "review", "--summary", "PR is open")
 
@@ -156,7 +161,7 @@ def test_failure_after_adding_waiting_keeps_the_handoff(board, fake, fail_on):
     task = _handoff_task(fake)
     restore = fail_on("create_object", 1, kind="tasks")
 
-    assert board("sync", "--no-delegate", ok=False).exit_code != 0
+    assert board("sync", ok=False).exit_code != 0
     assert fake.objects["tasks"][task["id"]]["labels"] == ["agent", "waiting"]
     assert f"gtd-{task['id']}" in Ledger().read().handoffs
     restore()
@@ -171,7 +176,7 @@ def test_failure_adding_waiting_keeps_the_handoff_and_its_card(board, fake, fail
     task = _handoff_task(fake)
     restore = fail_on("update_task", 1)
 
-    assert board("sync", "--no-delegate", ok=False).exit_code != 0
+    assert board("sync", ok=False).exit_code != 0
     assert f"gtd-{task['id']}" in Ledger().read().handoffs
     restore()
     sync = _sync(board)

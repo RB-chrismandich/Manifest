@@ -31,7 +31,6 @@ Status words:
 | Antigravity (`agy`, app, IDE) | Automatic (hooks) | SessionStart, PreInvocation, Stop; it has no session-end event | Injected as a system step at SessionStart and PreInvocation, only when something is new | Delivered as a system step only | Unverified |
 | OMP (oh-my-pi) | Manual; extension template offered | Template calls `report` on session_start, agent_end, session_shutdown | Through `inbox` | Through `inbox` | Unverified: the template's `pi.exec` and session id calls are documented only upstream in pi |
 | Cursor, other harnesses | Manual | `manifest board report` | `manifest board inbox`, `ack` | Agent must read its inbox | n/a |
-| Delegate jobs (`manifest-delegate`) | Automatic (imported on sync) | Job state maps to columns | n/a | n/a | Covered by tests |
 
 Gemini CLI note: Google moved consumer Gemini CLI users to the Antigravity CLI
 on 2026-06-18. Gemini CLI still runs with paid API keys and Code Assist
@@ -147,21 +146,15 @@ projects unshared.
 
 When a command is received, Manifest posts one receipt comment saying what will
 actually happen (`control.receipts: false` turns these off). A `/review` receipt
-never says a reviewer started, because nothing starts one by itself.
+never says a reviewer started, because Manifest never starts one.
 
-## Launching reviews
+## Reviews
 
-`/review <harness>` records a request. To have it run, point
-`dispatch.delegate` at your `delegate.py` and run:
-
-```bash
-manifest board dispatch          # show what would launch, and why anything cannot
-manifest board dispatch --run    # launch read-only delegate reviews
-```
-
-Each launch runs `delegate.py review --backend <harness> --background` in the
-card's working directory and acknowledges the request. Requests that cannot
-launch stay pending with a reason.
+`/review <harness>` only queues a request on the card's device. Manifest
+launches no reviewer. The next session of that harness with the board hooks
+sees it at a hook event, or an agent there picks it up with
+`manifest board inbox --harness <harness>` and acknowledges it when done. The
+receipt on the card says exactly this. A request nobody picks up stays pending.
 
 ## Claiming handed-off work
 
