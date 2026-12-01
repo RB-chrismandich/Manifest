@@ -154,9 +154,9 @@ def test_a_drag_is_reported_once_with_a_counted_id(engine, state, layout, fake):
     fake.human_move(task_id, layout.section_id("dev", Step.WORKING))
     third = engine.pull(state)
 
-    assert [d.directive_id for d in first.directives] == ["move:fix-login:1"]
+    assert [d.directive_id for d in first.directives] == [f"move:fix-login:{task_id}:1"]
     assert second.directives == []
-    assert [d.directive_id for d in third.directives] == ["move:fix-login:2"]
+    assert [d.directive_id for d in third.directives] == [f"move:fix-login:{task_id}:2"]
 
 
 def test_a_drag_seen_before_the_footer_write_failed_is_not_repeated(
@@ -177,7 +177,7 @@ def test_a_drag_seen_before_the_footer_write_failed_is_not_repeated(
 
     again = engine.pull(state)
 
-    assert [d.directive_id for d in state.inbox] == ["move:fix-login:1"]
+    assert [d.directive_id for d in state.inbox] == [f"move:fix-login:{task_id}:1"]
     assert again.directives == []
 
 

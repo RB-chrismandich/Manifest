@@ -200,6 +200,34 @@ def test_a_returned_task_labelled_again_is_handed_off_again(parts, fake, home):
     assert not state.written[item_id].retired  # a new card was written
 
 
+def test_a_move_on_the_new_card_is_not_lost_to_the_old_cards_move(
+    parts, fake, home, layout
+):
+    handoff, engine, state = parts
+    task = _gtd_task(fake, home)
+    item_id = f"gtd-{task['id']}"
+    _cycle(handoff, engine, state)
+    first = state.written[item_id].task_id
+    fake.human_move(first, layout.section_id("family", Step.BLOCKED))
+    _cycle(handoff, engine, state)  # its pause stays unacknowledged
+    fake.human_complete(first)
+    _cycle(handoff, engine, state)
+    task["labels"] = ["next", "agent"]
+    _cycle(handoff, engine, state)
+    second = state.written[item_id].task_id
+    assert second != first
+
+    fake.human_move(second, layout.section_id("family", Step.BLOCKED))
+    _cycle(handoff, engine, state)
+
+    pauses = [d for d in state.inbox if d.origin == "move"]
+    assert len(pauses) == 2
+    assert len({d.directive_id for d in pauses}) == 2
+    fake.human_complete(second)
+    _cycle(handoff, engine, state)
+    assert len([d for d in state.inbox if d.origin == "complete"]) == 2
+
+
 def test_checking_off_your_task_tells_the_agent(parts, fake, home):
     handoff, engine, state = parts
     task = _gtd_task(fake, home)

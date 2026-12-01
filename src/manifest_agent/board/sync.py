@@ -316,7 +316,7 @@ class BoardSync(BoardView):
                 self._set_seen(card, Seen(head, seen.count if seen else 0, now))
             else:
                 found = directives.from_move(
-                    card.item_id, seen.step, head, now, seq=seen.count + 1
+                    card.item_id, seen.step, head, now, seen.count + 1, card.task_id
                 )
                 _add(state, report, _addressed(found, *address))
                 self.checkpoint()  # queued before the footer says it was seen
@@ -381,7 +381,7 @@ def _pull_gone(
     else:  # moved into a project outside the board: the user took it over
         origin = "moved"
     state.retire(item_id, now)
-    found = directives.from_removal(item_id, origin, now=now)
+    found = directives.from_removal(item_id, origin, now, link.task_id)
     return _addressed(found, link.task_id, link.harness, link.session)
 
 

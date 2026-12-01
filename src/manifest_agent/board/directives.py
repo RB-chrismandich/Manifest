@@ -88,11 +88,13 @@ def from_move(
     current: Step,
     now: float | None = None,
     seq: int | None = None,
+    card: str = "",
 ) -> Directive:
     """A human dragged the card from ``previous`` to ``current``.
 
     ``seq`` is the card's move count (from its footer), which makes the id
-    the same however often a pull sees the same drag.
+    the same however often a pull sees the same drag. ``card`` is the Todoist
+    task id, so a new card for the same item never reuses an old card's id.
     """
     stamp = now if now is not None else time.time()
     if current is Step.DONE:
@@ -108,7 +110,7 @@ def from_move(
         action = Action.MOVE
     return Directive(
         directive_id=(
-            f"move:{item_id}:{seq}"
+            f"move:{item_id}:{card}:{seq}"
             if seq is not None
             else f"move:{item_id}:{previous.value}->{current.value}:{int(stamp)}"
         ),
@@ -126,11 +128,16 @@ def from_completion(item_id: str, deleted: bool, now: float | None = None) -> Di
     return from_removal(item_id, "delete" if deleted else "complete", now)
 
 
-def from_removal(item_id: str, origin: str, now: float | None = None) -> Directive:
-    """The card left the board (checked off, deleted, or moved out): archive."""
+def from_removal(
+    item_id: str, origin: str, now: float | None = None, card: str = ""
+) -> Directive:
+    """The card left the board (checked off, deleted, or moved out): archive.
+
+    ``card`` keeps the id distinct when the same item gets a new card later.
+    """
     stamp = now if now is not None else time.time()
     return Directive(
-        directive_id=f"{origin}:{item_id}",
+        directive_id=f"{origin}:{item_id}:{card}" if card else f"{origin}:{item_id}",
         item_id=item_id,
         action=Action.ARCHIVE,
         origin=origin,
