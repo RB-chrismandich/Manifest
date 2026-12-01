@@ -360,9 +360,10 @@ def status(as_json: bool) -> None:
 
 
 def _register_agent_commands() -> None:
-    from manifest_agent.board.cli_agents import register
+    from manifest_agent.board import cli_agents, cli_bridge
 
-    register(board)
+    cli_agents.register(board)
+    cli_bridge.register(board)
 
 
 _register_agent_commands()

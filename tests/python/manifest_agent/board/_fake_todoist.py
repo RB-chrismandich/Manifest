@@ -79,7 +79,10 @@ class FakeTodoist:
 
     def create_object(self, kind: str, payload: Mapping[str, Any]) -> dict[str, Any]:
         self.calls.append(("create", kind))
-        obj = self.seed(kind, **dict(payload))
+        fields = dict(payload)
+        if kind == "comments":
+            fields.setdefault("posted_uid", OWNER_UID)  # the token's own account
+        obj = self.seed(kind, **fields)
         if kind == "tasks":
             obj.setdefault("checked", False)
             if obj.get("section_id"):
