@@ -1,0 +1,45 @@
+# Default layout of the agent kanban board in Todoist.
+# Override any key in $XDG_CONFIG_HOME/manifest/board.yml (same shape).
+#
+# The board lives under ONE top-level Todoist project (root_project). Sync never
+# reads, writes, moves, or completes anything outside that project tree, so the
+# rest of the account (personal GTD projects, labels, filters) is untouched.
+
+root_project: Agents
+
+# One Todoist sub-project per workstream, shown in Board view.
+# key: what agents pass as --workstream; name: the Todoist project name.
+workstreams:
+  - key: dev
+    name: Dev fleet
+  - key: admin
+    name: Admin assistant
+  - key: projects
+    name: Projects
+  - key: wishlist
+    name: Wishlist
+
+default_workstream: dev
+
+# Kanban columns: step -> Todoist section name, in board order.
+columns:
+  queued: Queued
+  planning: Planning
+  working: Working
+  review: Needs review
+  blocked: Blocked
+  done: Done
+
+# Labels added to every card. Device and harness labels are generated as
+# <prefix><slug>, e.g. device-mac-studio, harness-claude-code.
+labels:
+  agent: agent
+  device_prefix: device-
+  harness_prefix: harness-
+
+# Comments posted by Manifest start with this marker; pull ignores them so an
+# agent never steers itself. Human comments are everything else.
+bot_marker: "[manifest]"
+
+# Device name used on cards. Empty means the machine's short hostname.
+device: ""

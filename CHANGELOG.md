@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Add `manifest board`, a Todoist kanban view of agent work. Agents record
+  state with `manifest board report` (local ledger, no network) and delegate
+  jobs are imported automatically; `manifest board sync` mirrors items onto one
+  board project per workstream (Dev fleet, Admin assistant, Projects, Wishlist)
+  under a single `Agents` root, with columns for each step and labels for device
+  and harness. Moves, completions, and comments (`/cancel`, `/archive`,
+  `/move-on`, `/review <harness>`, `/retry`, `/pause`, or free-text steering)
+  come back as directives agents read from `manifest board inbox`. Setup and
+  sync have plan/dry-run modes, and nothing outside the board root is touched.
+  See `docs/BOARD.md`.
+
 - Make harness removal complete and durable. Cursor now records ownership of
   the canonical `manifest` marketplace and the `manifest-<name>` MCP entries it
   creates, and `manifest uninstall --harness cursor` validates a
