@@ -1,11 +1,14 @@
 """Who a directive is for, whether it has reached them, and what it can do.
 
 Routing
-    Directives only ever arrive on the device whose ledger owns the card, so
-    the device is settled by sync. Within the device a directive goes to the
-    item's session when the item has one (a hook made it), else to whatever
-    agent reads the inbox for that item or harness. A peer review goes to the
-    reviewer harness named in ``/review <harness>``.
+    Directives only ever arrive on the device that owns the card, so the
+    device is settled by sync. Within the device a directive goes to the
+    session named on the card's footer when it has one (a hook made it),
+    else to whatever agent reads the inbox for that item or harness. Sync
+    copies the footer's harness and session into the directive, so routing
+    needs no local copy of the card; a directive without them falls back to
+    the item's queued report or its last-write entry. A peer review goes to the reviewer
+    harness named in ``/review <harness>``.
 
 Delivery and retry
     Showing a directive to a session records a delivery. A session is shown
@@ -43,10 +46,16 @@ class Owner:
 def owner_of(state: LedgerState, directive: Directive) -> Owner | None:
     if directive.action is Action.PEER_REVIEW:
         return Owner(directive.target_harness or "unknown", None)
-    item = state.items.get(directive.item_id)
-    if item is None:
+    harness = directive.meta.get("harness")
+    session = directive.meta.get("session")
+    if not harness:  # pulled before its card had a footer, or queued locally
+        local = state.queue.get(directive.item_id) or {}
+        link = state.written.get(directive.item_id)
+        harness = local.get("harness") or (link.harness if link else "")
+        session = local.get("session") or (link.session if link else None)
+    if not harness:
         return None
-    return Owner(item.harness, item.session)
+    return Owner(str(harness), session or None)
 
 
 def _addressed(owner: Owner | None, harness: str | None, session: str | None) -> bool:

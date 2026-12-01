@@ -58,7 +58,7 @@ def test_report_derives_the_item_from_session_and_harness(run):
     out = run("report", "--title", "t", "--harness", "omp", "--session", "s1")
     item_id = session_item_id("omp", "Mac Studio", "s1")
     assert out.startswith(item_id)
-    assert Ledger().read().items[item_id].session == "s1"
+    assert Ledger().read().queue[item_id]["session"] == "s1"
     run("report", "--title", "t", code=1)  # no item, no session
 
 
@@ -78,23 +78,24 @@ def test_hook_lifecycle_moves_the_session_card(xdg, client, start, turn_end, key
     payload = {key: "sess-1", "cwd": "/work/manifest", "workspacePaths": ["/w/app"]}
     _hook(client, start, payload)
     harness = CLIENTS[client].harness
-    item = Ledger().read().items[session_item_id(harness, "Mac Studio", "sess-1")]
-    assert (item.step.value, item.session, item.harness) == (
+    item_id = session_item_id(harness, "Mac Studio", "sess-1")
+    item = Ledger().read().queue[item_id]
+    assert (item["step"], item["session"], item["harness"]) == (
         "working",
         "sess-1",
         harness,
     )
-    assert item.title.endswith("manifest" if client != "antigravity" else "app")
+    assert item["title"].endswith("manifest" if client != "antigravity" else "app")
 
     _hook(client, turn_end, payload)
-    assert Ledger().read().items[item.item_id].step.value == "review"
+    assert Ledger().read().queue[item_id]["step"] == "review"
 
 
 def test_session_end_marks_done(xdg):
     _hook("claude-code", "SessionStart", {"session_id": "s"})
     _hook("claude-code", "SessionEnd", {"session_id": "s"})
-    item = Ledger().read().items[session_item_id("claude-code", "Mac Studio", "s")]
-    assert item.step.value == "done"
+    item = Ledger().read().queue[session_item_id("claude-code", "Mac Studio", "s")]
+    assert item["step"] == "done"
 
 
 def test_claude_code_start_injects_pending_directives_once(xdg):
@@ -159,7 +160,7 @@ def test_hook_command_never_fails_its_harness(run):
     assert run("hook", "gemini", "NoSuchEvent", stdin="{}") == ""
     out = run("hook", "claude-code", "SessionStart", stdin='{"session_id": "x"}')
     assert out == ""
-    assert Ledger().read().items
+    assert Ledger().read().queue
 
 
 def test_hooks_show_prints_each_clients_shape(run):
@@ -212,9 +213,9 @@ def test_busy_ledger_spools_and_the_next_writer_applies_in_order(xdg):
         )
         later = {**fields, "step": "review"}
         record(ledger, config, "report", {"item_id": "a", "fields": later}, timeout=0)
-    assert "a" not in ledger.read().items
+    assert "a" not in ledger.read().queue
     with locked(ledger, config) as state:
-        assert state.items["a"].step.value == "review"
+        assert state.queue["a"]["step"] == "review"
     assert spool_for(ledger).pending() == []
 
 

@@ -1,11 +1,31 @@
-"""Device-local board ledger: reported items, card links, and the inbox.
+"""What each device keeps locally; everything else lives on the Todoist cards.
+
+The board's record is Todoist: a card's column, labels, title, summary and
+footer (device, harness, step, session, folder, source, and the column sync
+last saw) say where the work stands, and its comments are the log of what
+people and agents said. Any device can rebuild the board from them. A device
+keeps only what Todoist cannot hold safely:
+
+queue      reports not yet written to a card. A hook must answer at once and
+           work offline, so reports wait here until ``board sync``.
+inbox      comments and moves pulled for this device's sessions, with who was
+           shown each one (``deliveries``) and who acknowledged it
+           (``acked``). Todoist has no compare-and-swap, so reserving a
+           message for exactly one session needs a local lock.
+written    the last-write checkpoint: the card each item was last written
+           to. It lets sync finish a write whose reply was lost, tell a card
+           that was removed from one never made, and never bring back a card
+           that was checked off.
+
+The Todoist token is kept apart, in its own file or the environment (see
+``todoist.py``).
 
 The ledger is one JSON file under ``$XDG_STATE_HOME/manifest/board/``. Every
 read-modify-write happens inside :meth:`Ledger.transaction`, which holds an
 exclusive lock and replaces the file atomically with mode 0600, so a hook
 reporting progress and a timer running ``board sync`` cannot lose each other's
-writes. Readers (``inbox``, ``status``) take no lock: the atomic replace means
-they always see a whole file.
+writes. Readers (``inbox``) take no lock: the atomic replace means they always
+see a whole file.
 """
 
 from __future__ import annotations
@@ -13,6 +33,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import time
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -20,11 +41,12 @@ from pathlib import Path
 from typing import Any
 
 from manifest_agent.board.locking import exclusive
-from manifest_agent.board.model import Directive, WorkItem
+from manifest_agent.board.model import Directive
 from manifest_agent.paths import xdg_paths
 
-_SCHEMA_VERSION = 1
-_ACK_LOG_LIMIT = 500
+_SCHEMA_VERSION = 2
+_RETIRED_LIMIT = 500
+_UNTRACKED_ACK_SECONDS = 24 * 3600
 
 
 def default_ledger_path(env: Mapping[str, str] | None = None) -> Path:
@@ -32,102 +54,100 @@ def default_ledger_path(env: Mapping[str, str] | None = None) -> Path:
 
 
 @dataclass
-class CardLink:
-    """How one work item maps onto its Todoist card, as of the last sync."""
+class Written:
+    """The card an item was last written to (the last-write checkpoint)."""
 
     task_id: str
-    project_id: str
-    section_step: str  # column the card was last seen in (human moves win)
-    pushed_step: str  # step Manifest last pushed; a new report differs from it
-    pushed_digest: str = ""  # content/labels digest last pushed
-    completed: bool = False
-    done_since: float | None = None  # when the card entered Done (auto-archive)
-    seen_comment_ids: list[str] = field(default_factory=list)
-    owner: str = ""  # device that won a claim on this card ("" = this device)
+    harness: str = ""
+    session: str | None = None
+    retired: bool = False  # checked off, deleted or moved out: never rewritten
+    at: float = 0.0
+    # column Manifest is moving the card to; a card found there was not
+    # dragged by a person, even if the footer's seen line was not updated yet
+    expect: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return dict(self.__dict__)
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> CardLink:
+    def from_dict(cls, data: Mapping[str, Any]) -> Written:
         return cls(**{k: v for k, v in data.items() if k in cls.__dataclass_fields__})
 
 
 @dataclass
-class HandoffLink:
-    """A task in the user's own projects that was handed to an agent."""
-
-    task_id: str
-    labels_added: list[str] = field(default_factory=list)
-    status: str = "open"  # open | closed (agent finished) | returned | gone
-    labels_pending: bool = False  # recorded, but the label write has not landed
-
-    def to_dict(self) -> dict[str, Any]:
-        return dict(self.__dict__)
-
-
-@dataclass
 class LedgerState:
-    items: dict[str, WorkItem] = field(default_factory=dict)
-    cards: dict[str, CardLink] = field(default_factory=dict)
+    # item id -> report fields not yet on a card, merged oldest first
+    queue: dict[str, dict[str, Any]] = field(default_factory=dict)
     inbox: list[Directive] = field(default_factory=list)
-    handoffs: dict[str, HandoffLink] = field(default_factory=dict)  # item id ->
-    scanned: dict[str, float] = field(default_factory=dict)  # task id -> when
     # directive id -> {"session", "count", "at"}: who it was shown to, how often
     deliveries: dict[str, dict[str, Any]] = field(default_factory=dict)
-    acked: dict[str, dict[str, Any]] = field(default_factory=dict)  # id -> by/at
-    # directive ids whose receipt comment is posted on the card
-    receipts: list[str] = field(default_factory=list)
+    # directive id -> {"by", "at", "task"}: kept while the card is on the board
+    acked: dict[str, dict[str, Any]] = field(default_factory=dict)
+    written: dict[str, Written] = field(default_factory=dict)  # item id ->
     # spool entry names already applied to this state; see reports.locked
     spool_applied: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "version": _SCHEMA_VERSION,
-            "items": {key: item.to_dict() for key, item in self.items.items()},
-            "cards": {key: card.to_dict() for key, card in self.cards.items()},
+            "queue": {key: dict(value) for key, value in self.queue.items()},
             "inbox": [directive.to_dict() for directive in self.inbox],
-            "handoffs": {key: link.to_dict() for key, link in self.handoffs.items()},
-            "scanned": dict(self.scanned),
             "deliveries": dict(self.deliveries),
             "acked": dict(self.acked),
-            "receipts": list(self.receipts),
+            "written": {key: link.to_dict() for key, link in self.written.items()},
             "spool_applied": list(self.spool_applied),
         }
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> LedgerState:
-        if data.get("version", _SCHEMA_VERSION) != _SCHEMA_VERSION:
-            raise ValueError(f"unsupported board ledger version {data['version']}")
+        version = data.get("version", _SCHEMA_VERSION)
+        if version == 1:
+            return _from_v1(data)
+        if version != _SCHEMA_VERSION:
+            raise ValueError(f"unsupported board ledger version {version}")
         return cls(
-            items={
-                key: WorkItem.from_dict(value)
-                for key, value in data.get("items", {}).items()
-            },
-            cards={
-                key: CardLink.from_dict(value)
-                for key, value in data.get("cards", {}).items()
+            queue={
+                str(key): dict(value) for key, value in data.get("queue", {}).items()
             },
             inbox=[Directive.from_dict(value) for value in data.get("inbox", [])],
-            handoffs={
-                key: HandoffLink(**value)
-                for key, value in data.get("handoffs", {}).items()
-            },
-            scanned={
-                str(key): float(value) for key, value in data.get("scanned", {}).items()
-            },
             deliveries=dict(data.get("deliveries", {})),
             acked=dict(data.get("acked", {})),
-            receipts=list(data.get("receipts", [])),
+            written={
+                key: Written.from_dict(value)
+                for key, value in data.get("written", {}).items()
+            },
             spool_applied=list(data.get("spool_applied", [])),
         )
 
+    def live(self, item_id: str) -> Written | None:
+        """The item's card as last written, unless it was retired."""
+        link = self.written.get(item_id)
+        return link if link is not None and not link.retired else None
+
+    def retire(self, item_id: str, at: float) -> None:
+        """Remember that the item's card left the board; keep the newest few."""
+        link = self.written.get(item_id)
+        if link is not None:
+            link.retired, link.at = True, at
+        retired = sorted(
+            (key for key, value in self.written.items() if value.retired),
+            key=lambda key: self.written[key].at,
+        )
+        for key in retired[: max(0, len(retired) - _RETIRED_LIMIT)]:
+            del self.written[key]
+
     def add_directive(self, directive: Directive) -> bool:
-        """Queue a directive once; returns False when it is already queued."""
-        if any(d.directive_id == directive.directive_id for d in self.inbox):
+        """Queue a directive once; False when it is queued or already handled."""
+        if self.known(directive.directive_id):
             return False
         self.inbox.append(directive)
         return True
+
+    def known(self, directive_id: str) -> bool:
+        """Queued or already acknowledged: a pull must not queue it again."""
+        return directive_id in self.acked or any(
+            d.directive_id == directive_id for d in self.inbox
+        )
 
     def ack(self, directive_ids: set[str], by: str = "cli", at: float = 0.0) -> int:
         """Drop handled directives from the inbox and log who acknowledged them.
@@ -135,13 +155,32 @@ class LedgerState:
         Acknowledging an id twice, or one already gone, is a no-op.
         """
         before = len(self.inbox)
-        gone = {d.directive_id for d in self.inbox if d.directive_id in directive_ids}
+        gone = {
+            d.directive_id: d.meta.get("task")
+            for d in self.inbox
+            if d.directive_id in directive_ids
+        }
         self.inbox = [d for d in self.inbox if d.directive_id not in gone]
-        for directive_id in gone:
-            self.acked[directive_id] = {"by": by, "at": at}
+        for directive_id, task_id in gone.items():
+            self.acked[directive_id] = {"by": by, "at": at, "task": task_id}
             self.deliveries.pop(directive_id, None)
-        _trim(self.acked, _ACK_LOG_LIMIT)
         return before - len(self.inbox)
+
+    def forget_acks(self, live_tasks: set[str], now: float | None = None) -> None:
+        """Drop acks for cards that left the board; their comments cannot return.
+
+        An ack that names no card is kept for a day.
+        """
+        stamp = now if now is not None else time.time()
+        self.acked = {
+            key: value
+            for key, value in self.acked.items()
+            if (value.get("task") in live_tasks)
+            or (
+                not value.get("task")
+                and stamp - float(value.get("at") or 0) < _UNTRACKED_ACK_SECONDS
+            )
+        }
 
 
 class Ledger:
@@ -193,9 +232,35 @@ class Ledger:
             raise
 
 
-def _trim(log: dict[str, dict[str, Any]], limit: int) -> None:
-    """Keep the newest ``limit`` entries of an id -> {"at": ...} log."""
-    if len(log) <= limit:
-        return
-    for key in sorted(log, key=lambda k: log[k].get("at", 0))[: len(log) - limit]:
-        del log[key]
+def _from_v1(data: Mapping[str, Any]) -> LedgerState:
+    """Carry a version 1 ledger over: items, the inbox, acks and card ids.
+
+    Version 1 kept a full copy of every item and card. Version 2 keeps only
+    what Todoist cannot hold, so each item still on the board is queued once
+    more (the next sync rewrites its card with the same content) and each
+    card becomes a last-write entry. Handoff and scan records are dropped:
+    both are now read from Todoist.
+    """
+    state = LedgerState(
+        inbox=[Directive.from_dict(value) for value in data.get("inbox", [])],
+        deliveries=dict(data.get("deliveries", {})),
+        acked={key: dict(value) for key, value in data.get("acked", {}).items()},
+    )
+    items = data.get("items", {})
+    for key, card in data.get("cards", {}).items():
+        item = items.get(key) or {}
+        for comment_id in card.get("seen_comment_ids") or []:  # already pulled
+            state.acked.setdefault(
+                f"comment:{comment_id}",
+                {"by": "v1", "at": 0.0, "task": str(card.get("task_id"))},
+            )
+        state.written[key] = Written(
+            task_id=str(card.get("task_id")),
+            harness=str(item.get("harness") or ""),
+            session=item.get("session"),
+            retired=bool(card.get("completed")),
+        )
+    for key, item in items.items():
+        if key not in state.written or not state.written[key].retired:
+            state.queue[key] = dict(item)
+    return state

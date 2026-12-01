@@ -205,7 +205,8 @@ def test_one_claim_wins_across_devices(run, fake, on):
     on("Desk")
     lost = CliRunner().invoke(cli, ["board", "claim", card["id"], "--harness", "omp"])
     assert lost.exit_code == 1 and "codex on Laptop" in lost.output
-    assert "gtd-" not in json.dumps(Ledger().read().to_dict()["items"])
+    lost_state = Ledger().read().to_dict()
+    assert "gtd-" not in json.dumps([lost_state["queue"], lost_state["written"]])
     assert json.loads(run("queue", "--json")) == []
 
 
@@ -231,7 +232,7 @@ def test_claimant_takes_the_card_and_the_intake_device_lets_go(run, fake, on):
     run("sync")
     assert ("update", card["id"]) not in fake.calls
     assert ("move", card["id"]) not in fake.calls
-    assert Ledger().read().cards[item_id].owner == "Laptop"
+    assert Ledger().read().live(item_id) is None  # Laptop's card now
 
     on("Laptop")  # the claimant finishes
     run("report", "--item", item_id, "--step", "done")

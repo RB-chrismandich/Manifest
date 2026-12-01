@@ -1,58 +1,78 @@
-"""Mirror ledger items onto Todoist cards and read human feedback back.
+"""Write queued reports onto Todoist cards and read human feedback back.
+
+The cards are the record (see :mod:`remote` for the footer). This device's
+cards are the ones whose footer names this device, or that it last wrote
+(``LedgerState.written``), unless another device holds a claim on them.
 
 Push rules
-    * A new item becomes a card in its workstream project, in the column for
-      its step, labelled ``agent``, ``device-<name>``, ``harness-<name>``.
-    * A card is only moved when the agent reports a *new* step. If the human
-      dragged the card since, that move stands until the agent reports again,
-      so sync never fights a person's drag.
+    * A queued report for an item with no card becomes a card in its
+      workstream project, in the column for its step, labelled ``agent``,
+      ``device-<name>``, ``harness-<name>``.
+    * Otherwise the report is merged over what the card shows. The card is
+      only moved when the agent reports a *new* step (one that differs from
+      the footer's ``step``). If the human dragged the card since, that move
+      stands until the agent reports again, so sync never fights a drag.
     * Several steps can share a column (planning and working both sit in
       Working); a new step in the same column is recorded without a move.
-    * Content, description, and labels are rewritten only when they changed.
+    * Content, description, and labels are rewritten only when they differ
+      from the live task.
     * A card that has sat in Done for ``done_archive_hours`` is checked off by
       :meth:`BoardSync.archive_done`, so boards stay short. That close is the
       bot's own and never comes back as an archive directive.
 
 Pull rules
-    * A card in a different column than last seen -> a move directive.
-    * A checked-off or deleted card -> an archive directive (once).
-    * A card moved out of the board -> an archive directive (once); the card
-      is retired and never written to again.
-    * Every new comment without the bot marker -> a parsed directive. A
-      command from anyone outside ``control.authorized_users`` (default: the
-      token's own account) is delivered as plain text, marked unauthorized.
+    * A card in a different column than its footer's ``seen`` line -> a move
+      directive, whose id counts the card's moves; the seen line is then
+      rewritten.
+    * A card this device wrote that is checked off, deleted, or moved out of
+      the board -> an archive directive (once); the item is retired and never
+      written again.
+    * Every comment without the bot marker that this device has not queued
+      or acknowledged -> a parsed directive. A command from anyone outside
+      ``control.authorized_users`` (default: the token's own account) is
+      delivered as plain text, marked unauthorized.
+    * A card this device finds with no local record (a new or reset ledger)
+      is taken up from its footer; comments already on it are not replayed.
 
-Every mutation is scoped against Todoist itself, not the ledger: before a
-card is written, its live task must be active in one of the board's
-workstream projects. ``manifest board sync`` pulls before it pushes, so cards
-deleted, checked off, or moved out are retired before any write is tried.
+Every mutation is scoped against Todoist itself: before a card is written,
+its live task must be active in one of the board's workstream projects.
+``manifest board sync`` pulls before it pushes, so cards deleted, checked
+off, or moved out are retired before any write is tried.
 
 ``checkpoint`` is called after every remote write so the caller can persist
 the ledger at once; a later failure then cannot lose the record of a write
 that already happened. A card whose create succeeded remotely but was never
-recorded is adopted by its ``manifest-item`` footer instead of duplicated.
+recorded is adopted by its footer (item and device) instead of duplicated.
 """
 
 from __future__ import annotations
 
-import hashlib
-import json
+import dataclasses
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import Any
 
 from manifest_agent.board import directives, remote
 from manifest_agent.board.config import BoardConfig
-from manifest_agent.board.ledger import CardLink, LedgerState
+from manifest_agent.board.ledger import LedgerState, Written
 from manifest_agent.board.model import Directive, Step, WorkItem
+from manifest_agent.board.remote import Card, Seen
 from manifest_agent.board.structure import Layout, ensure_labels
 from manifest_agent.board.todoist import TodoistClient
+from manifest_agent.board.view import BoardView, ScopeError, allowed_authors
+
+__all__ = [
+    "BoardSync",
+    "ScopeError",
+    "SyncReport",
+    "allowed_authors",
+    "card_payload",
+    "merge",
+    "no_checkpoint",
+]
 
 ITEM_FOOTER_KEY = "manifest-item"
-
-
-class ScopeError(RuntimeError):
-    """A card resolved to a project outside the board; refusing to touch it."""
 
 
 @dataclass
@@ -87,7 +107,7 @@ def no_checkpoint() -> None:
     return None
 
 
-class BoardSync:
+class BoardSync(BoardView):
     def __init__(
         self,
         client: TodoistClient,
@@ -95,15 +115,9 @@ class BoardSync:
         layout: Layout,
         checkpoint: Callable[[], None] = no_checkpoint,
     ) -> None:
-        self.client = client
-        self.config = config
-        self.layout = layout
+        super().__init__(client, config, layout)
         self.checkpoint = checkpoint
-        # Live board tasks. Pull always rereads Todoist; push reuses that read
-        # only right after pull, and archive_done only right after pull/push.
-        self._snapshot: dict[str, dict] | None = None
-        self._reuse: frozenset[str] = frozenset()
-        self._authors: frozenset[str] | None = None  # read on first command
+        self._reuse: frozenset[str] = frozenset()  # see BoardView._snapshot
 
     # -- push ---------------------------------------------------------------
 
@@ -113,93 +127,126 @@ class BoardSync:
         report: SyncReport | None = None,
         now: float | None = None,
     ) -> SyncReport:
+        """Write each queued report onto its card; drop it from the queue."""
         report = report or SyncReport()
         stamp = now if now is not None else time.time()
         if "push" not in self._reuse:
             self._snapshot = None
+        plans = []
+        for item_id, fields in list(state.queue.items()):
+            plan = self._plan(state, item_id, fields, report)
+            if plan is not None:
+                plans.append(plan)
         needed = {
             label
-            for item in state.items.values()
-            for label in card_payload(self.config, item)["labels"]
+            for _id, item, _card in plans
+            for label in self.config.labels_for(item.device, item.harness, item.step)
         }
         report.labels_created = ensure_labels(self.client, self.layout, sorted(needed))
-        for item in state.items.values():
-            card = state.cards.get(item.item_id)
+        for item_id, item, card in plans:
             if card is None:
-                adopted = _adopt(self._active_tasks(), item)
-                card = (
-                    adopted_link(self.layout, adopted, stamp)
-                    if adopted
-                    else self._create(item, stamp)
-                )
-                state.cards[item.item_id] = card
-                report.created.append(item.item_id)
-                self.checkpoint()
-                if adopted is None:
-                    continue
-                # An adopted card holds whatever was sent before the reply was
-                # lost; fall through so the current report is pushed onto it.
-            if card.completed or card.owner or self._live_task(card) is None:
-                continue  # retired, held by another device, or off the board
-            if item.step.value != card.pushed_step and self._move(item, card, stamp):
-                report.moved.append(item.item_id)
-                self.checkpoint()
-            if card_digest(self.config, item) != card.pushed_digest:
-                self.client.update_task(card.task_id, card_payload(self.config, item))
-                card.pushed_digest = card_digest(self.config, item)
-                report.updated.append(item.item_id)
-                self.checkpoint()
+                self._create(state, item, stamp)
+                report.created.append(item_id)
+            else:
+                if item_id not in state.written:  # made before a lost reply
+                    report.created.append(item_id)
+                self._update(state, item, card, stamp, report)
+            state.queue.pop(item_id, None)
+            self.checkpoint()
         self._reuse = frozenset({"archive"})
         return report
 
-    def _create(self, item: WorkItem, now: float) -> CardLink:
+    def _plan(
+        self,
+        state: LedgerState,
+        item_id: str,
+        fields: dict[str, Any],
+        report: SyncReport,
+    ) -> tuple[str, WorkItem, Card | None] | None:
+        """What to write for one queued report, or None to leave it for now."""
+        link = state.written.get(item_id)
+        if link is not None and link.retired:
+            state.queue.pop(item_id, None)  # the card was closed; never revive it
+            return None
+        if link is not None:
+            card = self._card(link.task_id)
+            if card is None:
+                return None  # off the board right now; the next pull retires it
+        else:
+            card = self._adopt(item_id, str(fields.get("device") or self.config.device))
+        if card is not None and self.held_elsewhere(card):
+            state.queue.pop(item_id, None)
+            report.notices.append(f"{item_id}: claimed by another device; not written")
+            return None
+        try:
+            item = merge(self.config, item_id, card, fields)
+        except (ValueError, TypeError) as error:
+            state.queue.pop(item_id, None)  # retrying cannot fix it
+            report.notices.append(f"{item_id}: report dropped ({error})")
+            return None
+        return item_id, item, card
+
+    def _adopt(self, item_id: str, device: str) -> Card | None:
+        """A live card already made for this item (its create was not recorded)."""
+        for card in self._cards():
+            if card.item_id == item_id and card.device == device:
+                return card
+        return None
+
+    def _create(self, state: LedgerState, item: WorkItem, now: float) -> None:
         project_id = self.layout.projects[self.config.workstream(item.workstream).key]
         section = self._section(item)
+        seen = Seen(self.layout.step_of(section) or item.step, 0, now)
         payload = {
-            **card_payload(self.config, item),
+            **card_payload(self.config, item, seen),
             "project_id": project_id,
             "section_id": section,
         }
         task = self.client.create_object("tasks", payload)
         self._active_tasks()[str(task["id"])] = {**task, **payload}
-        head = self.layout.step_of(section) or item.step
-        return CardLink(
-            task_id=str(task["id"]),
-            project_id=project_id,
-            section_step=head.value,
-            pushed_step=item.step.value,
-            pushed_digest=card_digest(self.config, item),
-            done_since=now if head is Step.DONE else None,
+        state.written[item.item_id] = Written(
+            str(task["id"]), item.harness, item.session, at=now
         )
 
-    def _move(self, item: WorkItem, card: CardLink, now: float) -> bool:
-        """Follow a new reported step; True when the card changed column."""
-        key = self.config.workstream(item.workstream).key
+    def _update(
+        self,
+        state: LedgerState,
+        item: WorkItem,
+        card: Card,
+        now: float,
+        report: SyncReport,
+    ) -> None:
+        task = self._active_tasks()[card.task_id]
+        head = self.layout.step_of(str(task.get("section_id") or ""))
+        seen = card.seen or Seen(head or item.step, 0, now)
+        link = state.written.get(item.item_id) or Written(card.task_id)
+        link.task_id, link.harness, link.session = (
+            card.task_id,
+            item.harness,
+            item.session,
+        )
+        state.written[item.item_id] = link
         target = self._section(item)
-        current = self.layout.sections.get((key, Step(card.section_step)))
-        card.pushed_step = item.step.value
-        if current == target and card.project_id == self.layout.projects[key]:
-            return False
-        self.client.move_task(card.task_id, target)
-        card.project_id = self.layout.projects[key]
-        live = self._active_tasks().get(card.task_id, {})
-        live.update(project_id=card.project_id, section_id=target)
-        head = self.layout.step_of(target) or item.step
-        card.section_step = head.value
-        card.done_since = now if head is Step.DONE else None
-        return True
+        if item.step.value != card.pushed and str(task.get("section_id")) != target:
+            head = self.layout.step_of(target) or item.step
+            link.expect = head.value  # a pull that finds it there knows why
+            self.checkpoint()
+            self.client.move_task(card.task_id, target)
+            key = self.config.workstream(item.workstream).key
+            task.update(project_id=self.layout.projects[key], section_id=target)
+            seen = Seen(head, seen.count, now)
+            report.moved.append(item.item_id)
+            self.checkpoint()
+        payload = card_payload(self.config, item, seen)
+        if _differs(task, payload):
+            self.client.update_task(card.task_id, payload)
+            task.update(payload)
+            report.updated.append(item.item_id)
+        link.expect, link.at = "", now
 
     def _section(self, item: WorkItem) -> str:
         key = self.config.workstream(item.workstream).key
         return self.layout.section_id(key, item.step)
-
-    def _live_task(self, card: CardLink) -> dict | None:
-        """The card's task as Todoist has it now, if it is active on the board."""
-        task = self._active_tasks().get(card.task_id)
-        if task is None or str(task.get("project_id")) not in self.layout.project_ids():
-            return None
-        card.project_id = str(task["project_id"])
-        return task
 
     # -- pull ---------------------------------------------------------------
 
@@ -212,76 +259,69 @@ class BoardSync:
         report = report or SyncReport()
         stamp = now if now is not None else time.time()
         self._snapshot = None  # always read Todoist fresh before pulling
-        for item_id, card in state.cards.items():
-            if card.completed:
+        tasks = self._active_tasks()
+        for item_id, link in list(state.written.items()):
+            if not link.retired and link.task_id not in tasks:
+                self._add(state, report, self._pull_gone(state, item_id, link, stamp))
+        live: set[str] = set()
+        for card in self._cards():
+            if not self._mine(state, card):
                 continue
-            task = self._live_task(card)
-            found = (
-                self._pull_gone(item_id, card, stamp)
-                if task is None
-                else self._pull_live(item_id, card, task, stamp)
-            )
-            for directive in found:
-                if state.add_directive(directive):
-                    report.directives.append(directive)
+            if self.held_elsewhere(card):
+                if card.item_id in state.written:
+                    del state.written[card.item_id]  # now another device's card
+                continue
+            live.add(card.task_id)
+            self._pull_card(state, card, stamp, report)
+        state.forget_acks(live, stamp)
         self._reuse = frozenset({"push", "archive"})
         return report
 
-    def _active_tasks(self) -> dict[str, dict]:
-        """Active tasks in the board's projects, read once per pull."""
-        if self._snapshot is None:
-            self._snapshot = {}
-            for project_id in self.layout.project_ids():
-                for task in self.client.list_objects(
-                    "tasks", {"project_id": project_id}
-                ):
-                    self._snapshot[str(task["id"])] = task
-        return self._snapshot
+    @staticmethod
+    def _add(state: LedgerState, report: SyncReport, found: Directive) -> None:
+        if state.add_directive(found):
+            report.directives.append(found)
 
-    def _pull_gone(self, item_id: str, card: CardLink, now: float) -> list[Directive]:
-        """Retire a card that left the board; it is never written to again."""
-        task = self.client.get_task(card.task_id)
-        card.completed = True
+    def _pull_gone(
+        self, state: LedgerState, item_id: str, link: Written, now: float
+    ) -> Directive:
+        """Retire an item whose card left the board; it is never written again."""
+        task = self.client.get_task(link.task_id)
         if task is None or task.get("is_deleted"):
             origin = "delete"
         elif task.get("checked"):
             origin = "complete"
         else:  # moved into a project outside the board: the user took it over
             origin = "moved"
-            card.project_id = str(task.get("project_id"))
-        return [directives.from_removal(item_id, origin, now=now)]
+        state.retire(item_id, now)
+        found = directives.from_removal(item_id, origin, now=now)
+        return _addressed(found, link.task_id, link.harness, link.session)
 
-    def _pull_live(
-        self, item_id: str, card: CardLink, task: dict, now: float
-    ) -> list[Directive]:
-        found: list[Directive] = []
-        comments = self.client.list_objects("comments", {"task_id": card.task_id})
-        _follow_claims(card, comments, self.config)
-        current = self.layout.step_of(str(task.get("section_id") or "")) or None
-        previous = Step(card.section_step)
-        if current is not None and current is not previous:
-            if not card.owner:
-                found.append(directives.from_move(item_id, previous, current, now))
-            card.section_step = current.value
-            card.done_since = now if current is Step.DONE else None
-        seen = set(card.seen_comment_ids)
-        for comment in comments:
-            comment_id = str(comment["id"])
-            if comment_id in seen:
-                continue
-            card.seen_comment_ids.append(comment_id)
-            content = str(comment.get("content", ""))
-            if card.owner or directives.is_bot_comment(content, self.config.bot_marker):
-                continue  # bot notes, or a card another device now holds
-            authorized = True
-            if directives.command_of(content) is not None:
-                if self._authors is None:
-                    self._authors = allowed_authors(self.client, self.config)
-                authorized = str(comment.get("posted_uid") or "") in self._authors
-            found.append(
-                directives.from_comment(item_id, comment, now, authorized=authorized)
-            )
-        return found
+    def _pull_card(
+        self, state: LedgerState, card: Card, now: float, report: SyncReport
+    ) -> None:
+        link = state.written.get(card.item_id)
+        rebuilt = link is None
+        if link is None:
+            link = state.written[card.item_id] = Written(card.task_id, at=now)
+        link.harness, link.session = card.harness, card.session or None
+        address = (card.task_id, card.harness, card.session or None)
+        head = Step(card.step) if card.step else None
+        seen = card.seen
+        if head is not None and (seen is None or seen.step is not head):
+            if seen is None or link.expect == head.value:  # Manifest's own move
+                self._set_seen(card, Seen(head, seen.count if seen else 0, now))
+            else:
+                found = directives.from_move(
+                    card.item_id, seen.step, head, now, seq=seen.count + 1
+                )
+                self._add(state, report, _addressed(found, *address))
+                self.checkpoint()  # queued before the footer says it was seen
+                self._set_seen(card, Seen(head, seen.count + 1, now))
+            self.checkpoint()
+        link.expect = ""
+        for found in self.new_comments(state, card, rebuilt, now):
+            self._add(state, report, _addressed(found, *address))
 
     # -- tidy ----------------------------------------------------------------
 
@@ -300,110 +340,66 @@ class BoardSync:
         if "archive" not in self._reuse:
             self._snapshot = None
         self._reuse = frozenset()
-        for item_id, card in state.cards.items():
-            if card.completed or card.owner or card.done_since is None:
+        for card in self.my_cards(state):
+            seen = card.seen
+            in_done = card.step == Step.DONE.value
+            if not in_done or seen is None or seen.step is not Step.DONE:
                 continue
-            if stamp - card.done_since < hours * 3600:
+            if stamp - seen.at < hours * 3600 or self.user_task_open(card):
                 continue
-            if self._live_task(card) is None:
-                continue  # not on the board right now; the next pull retires it
             self.client.set_task_completed(card.task_id, True)
-            card.completed = True
-            report.archived.append(item_id)
+            self._active_tasks().pop(card.task_id, None)
+            state.written.setdefault(card.item_id, Written(card.task_id))
+            state.retire(card.item_id, stamp)
+            report.archived.append(card.item_id)
             self.checkpoint()
         return report
 
-    # -- comments from agents -------------------------------------------------
 
-    def comment(self, card: CardLink, text: str, author: str) -> str:
-        """Post a bot-marked comment (agent update or peer review)."""
-        task = None if card.completed else self.client.get_task(card.task_id)
-        live = (
-            task is not None
-            and not task.get("checked")
-            and not task.get("is_deleted")
-            and str(task.get("project_id")) in self.layout.project_ids()
-        )
-        if not live:
-            raise ScopeError(
-                f"card {card.task_id} is no longer active on the agent board; "
-                "not touching it"
-            )
-        body = f"{self.config.bot_marker} {author}: {text.strip()}"
-        created = self.client.create_object(
-            "comments", {"task_id": card.task_id, "content": body}
-        )
-        comment_id = str(created["id"])
-        card.seen_comment_ids.append(comment_id)
-        return comment_id
+def _addressed(
+    directive: Directive, task_id: str, harness: str, session: str | None
+) -> Directive:
+    """The directive with the card and session it is for, from the footer."""
+    meta = {**directive.meta, "task": task_id, "harness": harness, "session": session}
+    return dataclasses.replace(directive, meta=meta)
 
 
-def _follow_claims(card: CardLink, comments: list[dict], config: BoardConfig) -> None:
-    """Hand a card to the device that won a claim on it, or take it back.
-
-    When a claim from another device holds the card, this device stops
-    writing it. When that claim is released, the push markers are cleared so
-    the next push restores this device's view of the card.
-    """
-    held = remote.winner(comments, config.bot_marker)
-    owner = held["device"] if held and held["device"] != config.device else ""
-    if card.owner and not owner:
-        card.pushed_step = card.pushed_digest = ""
-    card.owner = owner
+def _differs(task: dict, payload: dict) -> bool:
+    for key, value in payload.items():
+        if key == "labels":
+            if set(task.get("labels") or []) != set(value):
+                return True
+        elif task.get(key) != value:
+            return True
+    return False
 
 
-def allowed_authors(client: TodoistClient, config: BoardConfig) -> frozenset[str]:
-    """Todoist user ids whose comments may control agents."""
-    if config.control.authorized_users:
-        return frozenset(config.control.authorized_users)
-    return frozenset({str(client.current_user()["id"])})
-
-
-def _adopt(tasks: dict[str, dict], item: WorkItem) -> dict | None:
-    """A live card already made for this item (its create was not recorded)."""
-    footer = f"{ITEM_FOOTER_KEY}: {item.item_id}"
-    device = f"device: {item.device} ·"
-    for task in tasks.values():
-        lines = str(task.get("description") or "").splitlines()
-        if footer in lines and any(line.startswith(device) for line in lines):
-            return task
-    return None
-
-
-def adopted_link(layout: Layout, task: dict, now: float) -> CardLink:
-    """Link an adopted card as Todoist has it, with nothing marked as pushed.
-
-    The empty push markers make the same push send the current step and
-    content, since what reached Todoist may predate the latest report.
-    """
-    head = layout.step_of(str(task.get("section_id") or "")) or Step.QUEUED
-    return CardLink(
-        task_id=str(task["id"]),
-        project_id=str(task["project_id"]),
-        section_step=head.value,
-        pushed_step="",
-        pushed_digest="",
-        done_since=now if head is Step.DONE else None,
+def merge(
+    config: BoardConfig, item_id: str, card: Card | None, fields: dict[str, Any]
+) -> WorkItem:
+    """A queued report merged over what the card shows (None fields ignored)."""
+    base = (
+        card.item(config.default_workstream).to_dict()
+        if card is not None
+        else {
+            "item_id": item_id,
+            "workstream": config.default_workstream,
+            "device": config.device,
+            "harness": "unknown",
+            "step": Step.QUEUED.value,
+        }
     )
+    updates = {key: value for key, value in fields.items() if value is not None}
+    merged = {**base, **updates, "item_id": item_id}
+    if not merged.get("title"):
+        raise ValueError(f"{item_id}: --title is required for a new item")
+    config.workstream(merged["workstream"])
+    return WorkItem.from_dict(merged)
 
 
-def card_payload(config: BoardConfig, item: WorkItem) -> dict:
-    footer = [
-        f"device: {item.device} · harness: {item.harness} · step: {item.step.value}",
-    ]
-    if item.source != "report" or item.source_ref:
-        footer.append(f"source: {item.source} {item.source_ref or ''}".rstrip())
-    if item.url:
-        footer.append(f"link: {item.url}")
-    footer.append(f"{ITEM_FOOTER_KEY}: {item.item_id}")
-    description = (item.summary.strip() + "\n\n---\n" + "\n".join(footer)).lstrip()
+def card_payload(config: BoardConfig, item: WorkItem, seen: Seen | None) -> dict:
     return {
         "content": item.title,
-        "description": description,
+        "description": remote.describe(item, seen),
         "labels": config.labels_for(item.device, item.harness, item.step),
     }
-
-
-def card_digest(config: BoardConfig, item: WorkItem) -> str:
-    blob = json.dumps(card_payload(config, item), sort_keys=True).encode("utf-8")
-    return hashlib.sha256(blob).hexdigest()[:16]

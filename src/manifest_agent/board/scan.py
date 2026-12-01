@@ -10,6 +10,11 @@ for the agent label, and the GTD handoff takes it from there.
 Like the handoff, this reaches outside the board tree, so it is narrow: it
 only reads active tasks outside the board, and the only writes are that one
 label and that one comment on a task the agent named.
+
+Which tasks were reviewed lately is kept on Todoist too: one task named
+``Manifest scan log`` in the board's root project, whose comments each list
+the task ids one review covered. It is made the first time a review is
+recorded, and any device reads it.
 """
 
 from __future__ import annotations
@@ -18,11 +23,12 @@ import time
 from importlib.resources import files
 
 from manifest_agent.board.config import BoardConfig
-from manifest_agent.board.ledger import LedgerState
 from manifest_agent.board.structure import Layout
 from manifest_agent.board.todoist import TodoistClient
 
 _DAY = 24 * 3600
+LOG_TITLE = "Manifest scan log"
+LOG_KEY = "manifest-log: scan"
 
 
 class ScanError(ValueError):
@@ -39,28 +45,76 @@ class TaskScan:
         self.config = config
         self.layout = layout
 
-    def candidates(self, state: LedgerState, now: float | None = None) -> list[dict]:
+    def candidates(self, now: float | None = None) -> list[dict]:
         """Active tasks outside the board that have not been looked at lately."""
-        return _candidates(self, state, now)
+        return _candidates(self, now)
 
-    def suggest(self, state: LedgerState, task_id: str, how: str) -> None:
+    def suggest(self, task_id: str, how: str) -> None:
         """Add the suggest label and a short how-I'd-do-it comment to one task."""
-        _suggest(self, state, task_id, how)
+        _suggest(self, task_id, how)
+
+    def mark_scanned(self, task_ids: list[str], now: float | None = None) -> None:
+        """Record that these tasks were reviewed, suggested or not."""
+        ids = [str(task_id) for task_id in task_ids if str(task_id).strip()]
+        if not ids:
+            return
+        stamp = int(now if now is not None else time.time())
+        body = f"{self.config.bot_marker} scanned {stamp}: {' '.join(ids)}"
+        task_id = self._log(create=True)
+        self.client.create_object("comments", {"task_id": task_id, "content": body})
+
+    def reviewed(self, now: float | None = None) -> set[str]:
+        """Task ids reviewed within the rescan window."""
+        task_id = self._log(create=False)
+        if task_id is None:
+            return set()
+        stamp = now if now is not None else time.time()
+        window = self.config.scan.rescan_days * _DAY
+        prefix = f"{self.config.bot_marker} scanned "
+        found: set[str] = set()
+        for comment in self.client.list_objects("comments", {"task_id": task_id}):
+            content = str(comment.get("content") or "")
+            if not content.startswith(prefix):
+                continue
+            when, _, ids = content[len(prefix) :].partition(": ")
+            try:
+                if stamp - float(when) < window:
+                    found.update(ids.split())
+            except ValueError:
+                continue
+        return found
+
+    def _log(self, create: bool) -> str | None:
+        """The scan log task's id (made on first use when ``create``)."""
+        for task in self.client.list_objects(
+            "tasks", {"project_id": self.layout.root_id}
+        ):
+            if LOG_KEY in str(task.get("description") or "").splitlines():
+                return str(task["id"])
+        if not create:
+            return None
+        task = self.client.create_object(
+            "tasks",
+            {
+                "content": LOG_TITLE,
+                "description": "Manifest records which of your tasks its daily "
+                "scan has looked at in this task's comments. Leave it open; "
+                "deleting it only means tasks get looked at again.\n\n"
+                f"---\n{LOG_KEY}",
+                "project_id": self.layout.root_id,
+            },
+        )
+        return str(task["id"])
 
 
-def _candidates(
-    scan: TaskScan, state: LedgerState, now: float | None = None
-) -> list[dict]:
+def _candidates(scan: TaskScan, now: float | None = None) -> list[dict]:
     client, config, layout = scan.client, scan.config, scan.layout
-    stamp = now if now is not None else time.time()
-    forget_old(state, config, stamp)
+    reviewed = scan.reviewed(now)
     names = {str(row["id"]): str(row.get("name") or "") for row in _projects(client)}
     found = []
     for task in client.list_objects("tasks"):
         task_id = str(task["id"])
-        if not _eligible(config, layout, task):
-            continue
-        if task_id in state.scanned:
+        if not _eligible(config, layout, task) or task_id in reviewed:
             continue
         found.append(
             {
@@ -77,26 +131,7 @@ def _candidates(
     return found
 
 
-def mark_scanned(
-    state: LedgerState, task_ids: list[str], now: float | None = None
-) -> None:
-    """Record that these tasks were reviewed, suggested or not."""
-    stamp = now if now is not None else time.time()
-    for task_id in task_ids:
-        state.scanned[str(task_id)] = stamp
-
-
-def forget_old(state: LedgerState, config: BoardConfig, now: float) -> None:
-    """Drop review marks past the rescan window so the ledger stays small."""
-    window = config.scan.rescan_days * _DAY
-    state.scanned = {
-        task_id: stamp
-        for task_id, stamp in state.scanned.items()
-        if now - stamp < window
-    }
-
-
-def _suggest(scan: TaskScan, state: LedgerState, task_id: str, how: str) -> None:
+def _suggest(scan: TaskScan, task_id: str, how: str) -> None:
     client, config, layout = scan.client, scan.config, scan.layout
     label = config.scan.suggest_label
     if not label:
@@ -115,7 +150,7 @@ def _suggest(scan: TaskScan, state: LedgerState, task_id: str, how: str) -> None
         "comments",
         {"task_id": task_id, "content": f"{config.bot_marker} {label}: {text}"},
     )
-    state.scanned[str(task_id)] = time.time()
+    scan.mark_scanned([task_id])
 
 
 def scan_prompt(config: BoardConfig) -> str:

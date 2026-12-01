@@ -2,30 +2,39 @@
 
 Putting the board's agent label on any task outside the board hands it over:
 
-* intake    a card for it is queued on the matching board, and the waiting
-            label is added to the task so it shows in the user's Waiting for.
+* intake    a card for it is queued on the matching board, a ``[manifest]
+            handoff`` comment on the task records which labels Manifest
+            adds, and the waiting label is added so the task shows in the
+            user's Waiting for.
 * reconcile when the card reaches Done the task is checked off; when the card
-            is cancelled or checked off first, the task is handed back (the
-            labels Manifest added, and the agent label, come off); when the
-            user checks off or deletes the task, the agent gets an archive.
+            leaves the board before Done (cancelled or checked off), the task
+            is handed back: the labels Manifest added, and the agent label,
+            come off, and a ``[manifest] handoff returned`` comment closes the
+            record. When the user checks off or deletes the task first, the
+            card is checked off with a note, and the agent that holds it gets
+            an archive at its next sync.
+
+Everything this needs is on Todoist: the card's ``source: gtd <id>`` footer
+links the two tasks, and the comments on the user's task say whether
+Manifest handed it over. One device, ``handoff.device``, does all of it.
 
 This is the one place sync reaches outside the board tree, so it is narrow:
-it only lists tasks that carry the agent label, and it only ever writes to the
-tasks recorded in ``LedgerState.handoffs`` (their labels, and checking them
-off). Board cards carry the same label but live inside the board, so they are
-never mistaken for a handoff.
+it only lists tasks that carry the agent label, and it only writes to those
+tasks (their labels, one comment, and checking them off) and to the board
+cards that name them. Board cards carry the same label but live inside the
+board, so they are never mistaken for a handoff.
 """
 
 from __future__ import annotations
 
-import time
 from collections.abc import Callable
 
 from manifest_agent.board.config import BoardConfig
-from manifest_agent.board.ledger import HandoffLink, LedgerState
-from manifest_agent.board.model import Action, Directive, Step, WorkItem
+from manifest_agent.board.ledger import LedgerState
+from manifest_agent.board.model import Step
+from manifest_agent.board.remote import Card
 from manifest_agent.board.structure import Layout, ensure_labels
-from manifest_agent.board.sync import SyncReport, no_checkpoint
+from manifest_agent.board.sync import BoardSync, SyncReport, no_checkpoint
 from manifest_agent.board.todoist import TodoistClient
 
 ITEM_PREFIX = "gtd-"
@@ -33,10 +42,11 @@ ITEM_PREFIX = "gtd-"
 # task, and per-card claims would then let two agents do it. So exactly one
 # device, named in board.yml (which every device shares), takes them.
 NO_INTAKE_DEVICE = (
-    "GTD handoff intake is off: set handoff.device in board.yml to the one "
+    "GTD handoff is off: set handoff.device in board.yml to the one "
     "device that takes new handoffs"
 )
 _TITLE_LIMIT = 120
+_ADDED = " · added labels: "
 
 
 class GtdHandoff:
@@ -46,76 +56,111 @@ class GtdHandoff:
         config: BoardConfig,
         layout: Layout,
         checkpoint: Callable[[], None] = no_checkpoint,
+        engine: BoardSync | None = None,
     ) -> None:
         self.client = client
         self.config = config
         self.layout = layout
         self.checkpoint = checkpoint  # persist the ledger; see BoardSync
+        # A sync passes its engine so the board is read once; alone, this
+        # reads the board afresh on every intake and reconcile.
+        self._shared = engine is not None
+        self.engine = engine or BoardSync(client, config, layout)
 
     @property
     def enabled(self) -> bool:
         return self.config.handoff.enabled
+
+    def _active(self, report: SyncReport) -> bool:
+        """Handoffs run here: enabled, and this is the named device."""
+        if not self._shared:
+            self.engine._snapshot = None
+        wanted = self.config.handoff.device
+        if self.enabled and not wanted:
+            report.notices.append(NO_INTAKE_DEVICE)
+        return self.enabled and wanted == self.config.device
+
+    # -- reading ---------------------------------------------------------------
+
+    def _gtd_cards(self) -> dict[str, Card]:
+        """Live board cards for handoffs, by the user's task id."""
+        found = {}
+        for card in self.engine._cards():
+            kind, _, ref = card.source.partition(" ")
+            if kind == "gtd" and ref:
+                found[ref] = card
+        return found
+
+    def _unlinked(self, state: LedgerState) -> list[dict]:
+        """Labelled tasks outside the board with no live or queued card."""
+        cards = self._gtd_cards()
+        queued = {
+            str(fields.get("source_ref"))
+            for fields in state.queue.values()
+            if fields.get("source") == "gtd"
+        }
+        board = self.layout.project_ids() | {self.layout.root_id}
+        return [
+            task
+            for task in self.client.list_objects(
+                "tasks", {"label": self.config.agent_label}
+            )
+            if str(task.get("project_id")) not in board
+            and not task.get("checked")
+            and self.config.agent_label in (task.get("labels") or [])
+            and str(task["id"]) not in cards
+            and str(task["id"]) not in queued
+        ]
+
+    # -- intake ----------------------------------------------------------------
 
     def intake(
         self, state: LedgerState, report: SyncReport | None = None
     ) -> SyncReport:
         """Queue a card for every newly labelled task and mark the task waiting."""
         report = report or SyncReport()
-        wanted = self.config.handoff.device
-        if self.enabled and not wanted:
-            report.notices.append(NO_INTAKE_DEVICE)
-        if not self.enabled or wanted != self.config.device:
-            return report
-        self._retry_labels(state)
-        candidates = [
-            task
-            for task in self.client.list_objects(
-                "tasks", {"label": self.config.agent_label}
-            )
-            if self._is_new(state, task)
-        ]
-        if not candidates:
+        if not self._active(report):
             return report
         waiting = self.config.handoff.waiting_label
+        candidates = []
+        for task in self._unlinked(state):
+            if waiting and waiting in (task.get("labels") or []):
+                continue  # held by someone else, or a handoff to hand back
+            if handoff_record(self.client, self.config, str(task["id"]))[0] == "open":
+                continue  # its card closed; reconcile hands it back
+            candidates.append(task)
+        if not candidates:
+            return report
         if waiting:
             ensure_labels(self.client, self.layout, [waiting])
         projects = {str(row["id"]): row for row in self.client.list_objects("projects")}
         for task in candidates:
-            item = self._item(task, projects)
-            # Record the handoff before touching the task, so no failure can
-            # leave a labelled task with no card; the label write is retried.
-            state.items[item.item_id] = item
-            link = HandoffLink(
-                task_id=str(task["id"]),
-                labels_added=[waiting] if waiting else [],
-                labels_pending=True,
-            )
-            state.handoffs[item.item_id] = link
+            item_id = f"{ITEM_PREFIX}{task['id']}"
+            # Queue the card before touching the task, so no failure can leave
+            # a labelled task with no card; reconcile finishes the labels.
+            state.queue[item_id] = _fields(self.config, task, projects)
             self.checkpoint()
-            self._label(link, task)
-            report.handed_off.append(item.item_id)
+            added = [waiting] if waiting else []
+            self._note(str(task["id"]), f"{item_id} is on the agent board", added)
+            self._label(task, added)
+            report.handed_off.append(item_id)
         return report
 
-    def _retry_labels(self, state: LedgerState) -> None:
-        """Finish label writes that an earlier sync recorded but did not make."""
-        for link in state.handoffs.values():
-            if link.status != "open" or not link.labels_pending:
-                continue
-            task = self.client.get_task(link.task_id)
-            if task is None or task.get("checked") or task.get("is_deleted"):
-                continue  # reconcile retires it
-            ensure_labels(self.client, self.layout, link.labels_added)
-            self._label(link, task)
+    def _note(self, task_id: str, text: str, added: list[str]) -> None:
+        body = f"{self.config.bot_marker} handoff: {text}{_ADDED}"
+        body += ", ".join(added) or "none"
+        self.client.create_object("comments", {"task_id": task_id, "content": body})
 
-    def _label(self, link: HandoffLink, task: dict) -> None:
+    def _label(self, task: dict, added: list[str]) -> None:
         """Add the labels this handoff owns and drop the scan's suggestion."""
         labels = [str(label) for label in task.get("labels") or []]
         wanted = [label for label in labels if label != self.config.scan.suggest_label]
-        wanted += [label for label in link.labels_added if label not in wanted]
+        wanted += [label for label in added if label not in wanted]
         if wanted != labels:
-            self.client.update_task(link.task_id, {"labels": wanted})
-        link.labels_pending = False
-        self.checkpoint()
+            self.client.update_task(str(task["id"]), {"labels": wanted})
+            task["labels"] = wanted
+
+    # -- reconcile -------------------------------------------------------------
 
     def reconcile(
         self,
@@ -123,88 +168,110 @@ class GtdHandoff:
         report: SyncReport | None = None,
         now: float | None = None,
     ) -> SyncReport:
-        """Close, hand back, or retire each open handoff from its card's state."""
+        """Close, hand back, or retire each handoff from its card's state."""
         report = report or SyncReport()
-        stamp = now if now is not None else time.time()
-        for item_id, link in state.handoffs.items():
-            if link.status != "open":
-                continue
-            task = self.client.get_task(link.task_id)
-            if task is None or task.get("checked") or task.get("is_deleted"):
-                link.status = "gone"
-                state.add_directive(_gone(item_id, stamp))
-                continue
-            item, card = state.items.get(item_id), state.cards.get(item_id)
-            finished = (item is not None and item.step is Step.DONE) or (
-                card is not None and card.section_step == Step.DONE.value
-            )
-            if finished:
-                self.client.set_task_completed(link.task_id, True)
-                link.status = "closed"
-                report.gtd_closed.append(item_id)
-                self.checkpoint()
-            elif card is not None and card.completed:
-                self._hand_back(link, task)
-                report.gtd_returned.append(item_id)
+        del now  # kept for callers; every decision is read from Todoist
+        if not self._active(report):
+            return report
+        for ref, card in self._gtd_cards().items():
+            self._settle(card, ref, report)
+        for task in self._unlinked(state):
+            record, added = handoff_record(self.client, self.config, str(task["id"]))
+            labels = set(task.get("labels") or [])
+            if record == "open" or (record == "returned" and labels & set(added)):
+                self._hand_back(task, added, record == "open")
+                report.gtd_returned.append(f"{ITEM_PREFIX}{task['id']}")
                 self.checkpoint()
         return report
 
-    def _is_new(self, state: LedgerState, task: dict) -> bool:
-        board = self.layout.project_ids() | {self.layout.root_id}
-        labels = task.get("labels") or []
-        return (
-            str(task.get("project_id")) not in board
-            and f"{ITEM_PREFIX}{task['id']}" not in state.handoffs
-            and not task.get("checked")
-            and self.config.agent_label in labels
-            and self.config.handoff.waiting_label not in labels
-        )
+    def _settle(self, card: Card, ref: str, report: SyncReport) -> None:
+        task = self.client.get_task(ref)
+        if task is None or task.get("checked") or task.get("is_deleted"):
+            if card.step != Step.DONE.value:
+                self.engine.comment(
+                    card.task_id,
+                    "You checked off or deleted the task in your own project, "
+                    "so this card is closed too.",
+                    "handoff",
+                )
+                self.client.set_task_completed(card.task_id, True)
+                self.engine._active_tasks().pop(card.task_id, None)
+                report.notices.append(f"{card.item_id}: your task closed; card closed")
+                self.checkpoint()
+            return
+        if card.step == Step.DONE.value:
+            self.client.set_task_completed(ref, True)
+            report.gtd_closed.append(card.item_id)
+            self.checkpoint()
+            return
+        waiting = self.config.handoff.waiting_label
+        labels = [str(label) for label in task.get("labels") or []]
+        missing = bool(waiting) and waiting not in labels
+        if missing and handoff_record(self.client, self.config, ref)[0] != "open":
+            self._note(ref, f"{card.item_id} is on the agent board", [waiting])
+        if missing or self.config.scan.suggest_label in labels:
+            self._label(task, [waiting] if waiting else [])
 
-    def _item(self, task: dict, projects: dict[str, dict]) -> WorkItem:
-        title = str(task.get("content") or "").strip()[:_TITLE_LIMIT]
-        return WorkItem(
-            item_id=f"{ITEM_PREFIX}{task['id']}",
-            title=title or "Untitled task",
-            workstream=self._workstream(str(task.get("project_id")), projects),
-            device=self.config.device,
-            harness="unassigned",
-            step=Step.QUEUED,
-            summary=str(task.get("description") or "").strip(),
-            source="gtd",
-            source_ref=str(task["id"]),
-        )
-
-    def _workstream(self, project_id: str, projects: dict[str, dict]) -> str:
-        """Mapped name of the project or its nearest ancestor, else the default."""
-        mapping = self.config.handoff.projects
-        by_name = {s.name.casefold(): s.key for s in self.config.workstreams}
-        seen: set[str] = set()
-        while project_id in projects and project_id not in seen:
-            seen.add(project_id)
-            row = projects[project_id]
-            name = str(row.get("name") or "")
-            if name in mapping:
-                return mapping[name]
-            if name.casefold() in by_name:
-                return by_name[name.casefold()]
-            project_id = str(row.get("parent_id"))
-        return self.config.default_workstream
-
-    def _hand_back(self, link: HandoffLink, task: dict) -> None:
-        drop = {*link.labels_added, self.config.agent_label}
+    def _hand_back(self, task: dict, added: list[str], note: bool) -> None:
+        task_id = str(task["id"])
+        if note:  # recorded first, so a retry knows which labels were ours
+            body = f"{self.config.bot_marker} handoff returned: the card closed "
+            body += "before Done, so this task is yours again."
+            self.client.create_object("comments", {"task_id": task_id, "content": body})
+        drop = {*added, self.config.agent_label}
         labels = [str(label) for label in task.get("labels") or []]
         self.client.update_task(
-            link.task_id, {"labels": [label for label in labels if label not in drop]}
+            task_id, {"labels": [label for label in labels if label not in drop]}
         )
-        link.status = "returned"
 
 
-def _gone(item_id: str, now: float) -> Directive:
-    return Directive(
-        directive_id=f"gtd-gone:{item_id}",
-        item_id=item_id,
-        action=Action.ARCHIVE,
-        origin="gtd",
-        received_at=now,
-        meta={"reason": "you checked off or deleted the task in your own project"},
+def handoff_record(
+    client: TodoistClient, config: BoardConfig, task_id: str
+) -> tuple[str, list[str]]:
+    """The latest handoff comment on the task: ("open"|"returned"|"", labels)."""
+    prefix = f"{config.bot_marker} handoff"
+    comments = sorted(
+        enumerate(client.list_objects("comments", {"task_id": task_id})),
+        key=lambda pair: (str(pair[1].get("posted_at") or ""), pair[0]),
     )
+    state, labels = "", []
+    for _index, comment in comments:
+        content = str(comment.get("content") or "")
+        if content.startswith(f"{prefix} returned"):
+            state = "returned"
+        elif content.startswith(f"{prefix}:"):
+            added = content.partition(_ADDED)[2].strip()
+            state = "open"
+            labels = [] if added in {"", "none"} else added.split(", ")
+    return state, labels
+
+
+def _fields(config: BoardConfig, task: dict, projects: dict[str, dict]) -> dict:
+    title = str(task.get("content") or "").strip()[:_TITLE_LIMIT]
+    return {
+        "title": title or "Untitled task",
+        "workstream": _workstream(config, str(task.get("project_id")), projects),
+        "device": config.device,
+        "harness": "unassigned",
+        "step": Step.QUEUED.value,
+        "summary": str(task.get("description") or "").strip(),
+        "source": "gtd",
+        "source_ref": str(task["id"]),
+    }
+
+
+def _workstream(config: BoardConfig, project_id: str, projects: dict[str, dict]) -> str:
+    """Mapped name of the project or its nearest ancestor, else the default."""
+    mapping = config.handoff.projects
+    by_name = {s.name.casefold(): s.key for s in config.workstreams}
+    seen: set[str] = set()
+    while project_id in projects and project_id not in seen:
+        seen.add(project_id)
+        row = projects[project_id]
+        name = str(row.get("name") or "")
+        if name in mapping:
+            return mapping[name]
+        if name.casefold() in by_name:
+            return by_name[name.casefold()]
+        project_id = str(row.get("parent_id"))
+    return config.default_workstream

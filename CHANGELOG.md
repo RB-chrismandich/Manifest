@@ -37,6 +37,12 @@
   smoke --apply` runs a live check in a throwaway project and deletes it. See
   `docs/BOARD_AGENTS.md` for the compatibility matrix. GTD handoff intake now
   needs `handoff.device` set to the one device that takes new handoffs.
+  Todoist is the board's record: each card's description carries the whole
+  item in a footer, handoffs are recorded as comments on your task, and the
+  scan's history is kept on one "Manifest scan log" task. Each device keeps
+  only the hook queue, its inbox and acks, the last-write checkpoint and the
+  token, and rebuilds the rest from Todoist; an existing ledger migrates on
+  first read. This has run only against a fake Todoist client so far.
 
 - Make harness removal complete and durable. Cursor now records ownership of
   the canonical `manifest` marketplace and the `manifest-<name>` MCP entries it

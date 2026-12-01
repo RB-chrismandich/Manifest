@@ -50,6 +50,23 @@ its next sync.
 
 See [Steering from a chat client](#steering-from-a-chat-client).
 
+### Todoist as the record
+
+Cards, their footers and comments hold the board's state (see
+[Where the record lives](BOARD.md#where-the-record-lives)). Every part below is
+covered by tests against a fake Todoist client only; none has run against the
+live API yet. The live smoke test exercises several of them.
+
+| What Manifest relies on | Tested against | Live-verified |
+|---|---|---|
+| A card's description comes back as written, so its footer parses | Fake client | Unverified |
+| Labels compared as a set, whatever order Todoist returns them in | Fake client | Unverified |
+| Comments sorted by `posted_at` to find the earliest claim and the latest handoff note | Fake client | Unverified |
+| Claims settled across two devices by those comments | Fake client; the smoke test's claim race | Unverified |
+| `[manifest] handoff` comments on your task record a handoff | Fake client | Unverified |
+| The "Manifest scan log" task and its comments | Fake client | Unverified |
+| Reading comments for every live card on each sync stays within Todoist's rate limits | Not measured | Unverified |
+
 ### Operating systems
 
 | Feature | Linux | macOS | Windows |
@@ -76,7 +93,7 @@ Pass `--manifest /full/path/to/manifest` if the client's hooks run without your
 shell `PATH`. Each hook runs `manifest board hook <client> <event>`, which:
 
 - reads the event JSON on stdin (bounded size and time);
-- reports the session to the local ledger, as card `session-<harness>-<hash>`
+- queues a report for the session in the local ledger, as card `session-<harness>-<hash>`
   derived from the harness, this device and the client's session id, titled
   after the working directory;
 - injects directives addressed to this session, framed as board data rather
@@ -100,7 +117,7 @@ manifest board ack comment:1234 --by "$SESSION"
 - **Identity**: an item is either `--item <stable id>` or derived from
   `--session` and `--harness` with this device. Device and harness are on the
   card's footer and labels.
-- **Delivery**: a directive goes to the session that owns the card. A
+- **Delivery**: a directive goes to the session named on the card's footer. A
   `/review <harness>` goes to the first session of that harness to reserve it:
   choosing and reserving happen in one ledger transaction, so two sessions
   never both get it. While the ledger is busy, a hook still shows the
@@ -109,7 +126,9 @@ manifest board ack comment:1234 --by "$SESSION"
 - **Redelivery**: an unacknowledged directive is shown again when its session
   starts again, and again after 30 minutes. An unclaimed `/review` goes to
   another session of that harness after 30 minutes.
-- **Ack**: `ack` is idempotent and logged with who acknowledged it.
+- **Ack**: `ack` is idempotent and logged with who acknowledged it. Acks are
+  kept while the card is on the board; once the card leaves, its comments can
+  no longer come back, so the acks are dropped.
 - **Offline**: `report` and `ack` never touch the network. If the ledger is
   busy they go to a spool (`~/.local/state/manifest/board/spool/`), and the next
   writer applies the spool in order. Each applied entry is recorded in the
@@ -172,7 +191,8 @@ and agrees that the earliest claim since the last release holds the card, so
 only one claimant wins; the loser gets a non-zero exit naming the holder. The
 winner's next sync moves the card to its device and harness, the device that
 took the handoff stops writing to it, and that device still checks off your
-original task when the card reaches Done.
+original task when the card reaches Done. `release` puts the card back in Up
+next as an unassigned card of the intake device.
 
 ## Steering from a chat client
 
@@ -205,7 +225,7 @@ manifest board smoke --apply    # run it with your own token
 ```
 
 It builds a throwaway top-level project `Manifest smoke <random>` with its own
-labels (all starting `manifest-smoke`), a temporary ledger and the handoff off,
+labels (all starting `manifest-smoke`), a temporary local state and the handoff off,
 checks report, sync, comment commands, hook routing, a card move and a claim
 race between two devices, then deletes the project and the labels it made. It
 prints each check and exits non-zero if any failed.
@@ -215,6 +235,15 @@ prints each check and exits non-zero if any failed.
 - Hooks are built from current documentation and tested against documented
   payloads; none has been run in a live client yet. Steering through a chat
   client's Todoist connector has not been tried live either.
+- Keeping the record on Todoist has run only against a fake client; see
+  [Todoist as the record](#todoist-as-the-record).
+- Each sync reads the comments of every card this device owns, so a board with
+  many live cards makes many API calls per sync. This has not been measured
+  against Todoist's limits.
+- A ledger rebuilt from Todoist treats comments already on a card as handled,
+  so a comment that arrived while the ledger was missing is not delivered.
+- If you edit a card's footer by hand, sync reads your edit as the item's
+  state.
 - Codex, Gemini CLI and Antigravity receive a cancel as context; only Claude
   Code also blocks tool calls.
 - Antigravity has no session-end hook, so its cards stop at Needs you until you

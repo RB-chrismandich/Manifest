@@ -83,9 +83,17 @@ def from_comment(
 
 
 def from_move(
-    item_id: str, previous: Step, current: Step, now: float | None = None
+    item_id: str,
+    previous: Step,
+    current: Step,
+    now: float | None = None,
+    seq: int | None = None,
 ) -> Directive:
-    """A human dragged the card from ``previous`` to ``current``."""
+    """A human dragged the card from ``previous`` to ``current``.
+
+    ``seq`` is the card's move count (from its footer), which makes the id
+    the same however often a pull sees the same drag.
+    """
     stamp = now if now is not None else time.time()
     if current is Step.DONE:
         action = Action.MOVE_ON
@@ -99,7 +107,11 @@ def from_move(
     else:
         action = Action.MOVE
     return Directive(
-        directive_id=f"move:{item_id}:{previous.value}->{current.value}:{int(stamp)}",
+        directive_id=(
+            f"move:{item_id}:{seq}"
+            if seq is not None
+            else f"move:{item_id}:{previous.value}->{current.value}:{int(stamp)}"
+        ),
         item_id=item_id,
         action=action,
         origin="move",

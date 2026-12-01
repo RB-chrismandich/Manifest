@@ -1,7 +1,21 @@
-"""Board operations that work on Todoist alone, with no device ledger.
+"""The card is the record: its footer, and what any device can do with it.
 
-These are what any device can do without its ledger: read cards, post a
-comment, move a card, and claim open work. Every write first re-reads the
+A card's description is the summary, a ``---`` line, and a footer::
+
+    device: Mac Studio · harness: claude-code · step: working
+    session: 3f2c...            (when a hook made it)
+    source: gtd 123             (a handoff from your own project)
+    link: https://...
+    seen: working 2 1733011200  (column sync last saw, moves counted, when)
+    manifest-item: session-claude-code-1a2b3c4d5e
+
+``step`` is what the agent last reported. ``seen`` is the column sync last
+saw the card in, how many moves it has recorded, and when the card got
+there; a card in a different column than ``seen`` was dragged by a person.
+Any device can rebuild the board from these lines.
+
+These are also what any device can do without its ledger: read cards, post
+a comment, move a card, and claim open work. Every write first re-reads the
 task and refuses unless it is active in one of the board's workstream
 projects (the same live scope rule as sync).
 
@@ -20,16 +34,38 @@ import secrets
 from dataclasses import dataclass
 
 from manifest_agent.board.config import BoardConfig
-from manifest_agent.board.model import Step
+from manifest_agent.board.model import Step, WorkItem
 from manifest_agent.board.structure import Layout
 from manifest_agent.board.todoist import TodoistClient
 
 ITEM_KEY = "manifest-item: "
+SEEN_KEY = "seen: "
+SEPARATOR = "\n\n---\n"
 UNASSIGNED = "unassigned"
 
 
 class RemoteScopeError(RuntimeError):
     """The task is not an active card on the agent board."""
+
+
+@dataclass(frozen=True)
+class Seen:
+    """The column sync last saw a card in, its move count, and since when."""
+
+    step: Step
+    count: int = 0
+    at: float = 0.0
+
+    def line(self) -> str:
+        return f"{SEEN_KEY}{self.step.value} {self.count} {int(self.at)}"
+
+    @classmethod
+    def parse(cls, value: str) -> Seen | None:
+        parts = value.split()
+        try:
+            return cls(Step(parts[0]), int(parts[1]), float(parts[2]))
+        except (IndexError, ValueError):
+            return None
 
 
 @dataclass(frozen=True)
@@ -39,43 +75,101 @@ class Card:
     title: str
     workstream: str
     column: str
-    step: str
+    step: str  # column head step (where the card is)
     device: str
     harness: str
     summary: str
     source: str = ""  # e.g. "gtd 123" for a handoff
+    pushed: str = ""  # step the agent last reported (footer ``step:``)
+    session: str = ""
+    url: str = ""
+    seen: Seen | None = None
 
     def to_dict(self) -> dict:
-        return dict(self.__dict__)
+        data = dict(self.__dict__)
+        data["seen"] = self.seen.line()[len(SEEN_KEY) :] if self.seen else None
+        return data
+
+    def item(self, default_workstream: str) -> WorkItem:
+        """The work item as the card shows it."""
+        kind, _, ref = self.source.partition(" ")
+        step = self.pushed or self.step or Step.QUEUED.value
+        return WorkItem(
+            item_id=self.item_id,
+            title=self.title or self.item_id,
+            workstream=self.workstream or default_workstream,
+            device=self.device,
+            harness=self.harness or "unknown",
+            step=Step(step),
+            summary=self.summary,
+            source=kind or "report",
+            source_ref=ref or None,
+            url=self.url or None,
+            session=self.session or None,
+        )
 
 
 def _footer(description: str) -> dict[str, str]:
-    """Fields from a card's footer: item, device, harness, step, source."""
+    """Fields from a card's footer (only lines after the ``---`` separator)."""
     fields: dict[str, str] = {}
-    for line in description.splitlines():
+    if SEPARATOR.lstrip("\n") not in description:
+        return fields
+    tail = description.rpartition(SEPARATOR.lstrip("\n"))[2]
+    for line in tail.splitlines():
         if line.startswith(ITEM_KEY):
             fields["item"] = line[len(ITEM_KEY) :].strip()
         elif line.startswith("device: "):
             for part in line.split(" · "):
                 key, _, value = part.partition(": ")
                 fields[key.strip()] = value.strip()
-        elif line.startswith("source: "):
-            fields["source"] = line[len("source: ") :].strip()
+        else:
+            key, sep, value = line.partition(": ")
+            if sep and key in {"source", "session", "link", "seen"}:
+                fields[key] = value.strip()
     return fields
 
 
 def _summary(description: str) -> str:
-    return (
-        description.split("\n\n---\n", 1)[0].strip() if "\n---\n" in description else ""
+    marker = SEPARATOR.lstrip("\n")
+    return description.rpartition(marker)[0].strip() if marker in description else ""
+
+
+def describe(item: WorkItem, seen: Seen | None) -> str:
+    """The card description for ``item``: summary, separator, footer."""
+    footer = [
+        f"device: {item.device} · harness: {item.harness} · step: {item.step.value}",
+    ]
+    if item.session:
+        footer.append(f"session: {item.session}")
+    if item.source != "report" or item.source_ref:
+        footer.append(f"source: {item.source} {item.source_ref or ''}".rstrip())
+    if item.url:
+        footer.append(f"link: {item.url}")
+    if seen is not None:
+        footer.append(seen.line())
+    footer.append(f"{ITEM_KEY}{item.item_id}")
+    return (item.summary.strip() + SEPARATOR + "\n".join(footer)).lstrip()
+
+
+def with_seen(description: str, seen: Seen) -> str:
+    """``description`` with its footer's seen line set to ``seen``."""
+    head, marker, tail = description.rpartition(SEPARATOR.lstrip("\n"))
+    lines = [line for line in tail.splitlines() if not line.startswith(SEEN_KEY)]
+    at = next(
+        (i for i, line in enumerate(lines) if line.startswith(ITEM_KEY)), len(lines)
     )
+    lines.insert(at, seen.line())
+    return head + marker + "\n".join(lines)
 
 
 def to_card(task: dict, config: BoardConfig, layout: Layout) -> Card | None:
-    fields = _footer(str(task.get("description") or ""))
+    description = str(task.get("description") or "")
+    fields = _footer(description)
     if "item" not in fields:
         return None  # not a Manifest card (a person added it by hand)
     keys = {v: k for k, v in layout.projects.items()}
     step = layout.step_of(str(task.get("section_id") or ""))
+    pushed = fields.get("step", "")
     return Card(
         task_id=str(task["id"]),
         item_id=fields["item"],
@@ -85,8 +179,12 @@ def to_card(task: dict, config: BoardConfig, layout: Layout) -> Card | None:
         step=step.value if step else "",
         device=fields.get("device", ""),
         harness=fields.get("harness", ""),
-        summary=_summary(str(task.get("description") or "")),
+        summary=_summary(description),
         source=fields.get("source", ""),
+        pushed=pushed if pushed in {s.value for s in Step} else "",
+        session=fields.get("session", ""),
+        url=fields.get("link", ""),
+        seen=Seen.parse(fields.get("seen", "")),
     )
 
 

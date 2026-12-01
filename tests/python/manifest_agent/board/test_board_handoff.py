@@ -6,6 +6,7 @@ from dataclasses import replace
 
 import pytest
 
+from manifest_agent.board import remote
 from manifest_agent.board.config import HandoffConfig
 from manifest_agent.board.handoff import GtdHandoff
 from manifest_agent.board.ledger import LedgerState
@@ -49,6 +50,15 @@ def _gtd_task(
     )
 
 
+def _card(fake, config, layout, state, item_id):
+    task = fake.objects["tasks"][state.written[item_id].task_id]
+    return remote.to_card(task, config, layout)
+
+
+def _comments(fake, task_id):
+    return [c["content"] for c in fake.find("comments", task_id=task_id)]
+
+
 def _cycle(handoff, engine, state, now=0.0):
     report = handoff.intake(state)
     engine.push(state, report, now=now)
@@ -57,7 +67,9 @@ def _cycle(handoff, engine, state, now=0.0):
     return handoff.reconcile(state, report, now=now)
 
 
-def test_labelled_task_gets_a_card_and_the_waiting_label(parts, fake, home, layout):
+def test_labelled_task_gets_a_card_and_the_waiting_label(
+    parts, fake, home, layout, gtd_config
+):
     handoff, engine, state = parts
     task = _gtd_task(fake, home)
 
@@ -67,11 +79,15 @@ def test_labelled_task_gets_a_card_and_the_waiting_label(parts, fake, home, layo
     assert report.handed_off == [item_id]
     assert task["labels"] == ["next", "agent", "waiting"]
     assert task["checked"] is False
-    card = fake.objects["tasks"][state.cards[item_id].task_id]
+    card = fake.objects["tasks"][state.written[item_id].task_id]
     assert card["section_id"] == layout.section_id("family", Step.QUEUED)
     assert card["content"] == "Order school photos"
     assert "Deadline is Friday." in card["description"]
-    assert state.items[item_id].source == "gtd"
+    parsed = _card(fake, gtd_config, layout, state, item_id)
+    assert (parsed.source, parsed.harness) == (f"gtd {task['id']}", "unassigned")
+    assert _comments(fake, task["id"]) == [
+        f"[manifest] handoff: {item_id} is on the agent board · added labels: waiting"
+    ]
 
 
 def test_board_cards_and_unlabelled_or_waiting_tasks_are_ignored(
@@ -117,7 +133,10 @@ def test_sub_projects_follow_the_parent_and_names_match_boards(parts, fake, layo
 
     _cycle(handoff, engine, state)
 
-    streams = [state.items[f"gtd-{t['id']}"].workstream for t in tasks]
+    streams = [
+        _card(fake, handoff.config, handoff.layout, state, f"gtd-{t['id']}").workstream
+        for t in tasks
+    ]
     assert streams == ["maker", "wishlist", "dev"]
 
 
@@ -126,21 +145,21 @@ def test_agent_done_checks_off_your_task(parts, fake, home):
     task = _gtd_task(fake, home)
     _cycle(handoff, engine, state)
     item_id = f"gtd-{task['id']}"
-    state.items[item_id] = replace(state.items[item_id], step=Step.DONE)
+    state.queue[item_id] = {"step": Step.DONE.value}
 
     report = _cycle(handoff, engine, state)
 
     assert report.gtd_closed == [item_id]
     assert task["checked"] is True
-    assert state.handoffs[item_id].status == "closed"
+    assert _cycle(handoff, engine, state).gtd_closed == []
 
 
 def test_dragging_the_card_to_done_also_closes_it(parts, fake, home, layout):
     handoff, engine, state = parts
     task = _gtd_task(fake, home)
     _cycle(handoff, engine, state)
-    card = state.cards[f"gtd-{task['id']}"]
-    fake.human_move(card.task_id, layout.section_id("family", Step.DONE))
+    card_id = state.written[f"gtd-{task['id']}"].task_id
+    fake.human_move(card_id, layout.section_id("family", Step.DONE))
 
     _cycle(handoff, engine, state)
 
@@ -152,29 +171,63 @@ def test_card_checked_off_before_done_hands_the_task_back(parts, fake, home):
     task = _gtd_task(fake, home)
     _cycle(handoff, engine, state)
     item_id = f"gtd-{task['id']}"
-    fake.human_complete(state.cards[item_id].task_id)
+    fake.human_complete(state.written[item_id].task_id)
 
     report = _cycle(handoff, engine, state)
 
     assert report.gtd_returned == [item_id]
     assert task["labels"] == ["next"]
     assert task["checked"] is False
-    assert _cycle(handoff, engine, state).handed_off == []
+    assert _comments(fake, task["id"])[-1].startswith("[manifest] handoff returned")
+    again = _cycle(handoff, engine, state)
+    assert (again.handed_off, again.gtd_returned) == ([], [])
+
+
+def test_a_returned_task_labelled_again_is_handed_off_again(parts, fake, home):
+    handoff, engine, state = parts
+    task = _gtd_task(fake, home)
+    _cycle(handoff, engine, state)
+    item_id = f"gtd-{task['id']}"
+    fake.human_complete(state.written[item_id].task_id)
+    _cycle(handoff, engine, state)
+    state.written.pop(item_id)  # the old card is gone for good
+    task["labels"] = ["next", "agent"]
+
+    report = _cycle(handoff, engine, state)
+
+    assert report.handed_off == [item_id]
+    assert task["labels"] == ["next", "agent", "waiting"]
 
 
 def test_checking_off_your_task_tells_the_agent(parts, fake, home):
     handoff, engine, state = parts
     task = _gtd_task(fake, home)
     _cycle(handoff, engine, state)
+    item_id = f"gtd-{task['id']}"
+    card_id = state.written[item_id].task_id
     fake.human_complete(task["id"])
 
-    _cycle(handoff, engine, state)
+    _cycle(handoff, engine, state)  # closes the card, with a note on it
+    _cycle(handoff, engine, state)  # the holder's pull sees it closed
 
-    gone = [d for d in state.inbox if d.origin == "gtd"]
-    assert [(d.item_id, d.action) for d in gone] == [
-        (f"gtd-{task['id']}", Action.ARCHIVE)
-    ]
-    assert state.handoffs[f"gtd-{task['id']}"].status == "gone"
+    assert fake.objects["tasks"][card_id]["checked"] is True
+    assert any("own project" in note for note in _comments(fake, card_id))
+    gone = [d for d in state.inbox if d.action is Action.ARCHIVE]
+    assert [(d.item_id, d.origin) for d in gone] == [(item_id, "complete")]
+    assert state.written[item_id].retired is True
+
+
+def test_a_handoff_survives_a_fresh_ledger(parts, fake, home):
+    handoff, engine, state = parts
+    _gtd_task(fake, home)
+    _cycle(handoff, engine, state)
+    fresh = LedgerState()
+    fake.calls.clear()
+
+    report = _cycle(handoff, engine, fresh)
+
+    assert report.handed_off == []
+    assert fake.calls == []
 
 
 def test_intake_runs_only_on_the_named_device(fake, gtd_config, layout, home):

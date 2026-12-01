@@ -1,5 +1,5 @@
-"""``manifest board`` commands for agent integration: hooks, claims, dispatch,
-and the periodic sync schedule. Registered onto the board group by cli.py.
+"""``manifest board`` commands for agent integration: hooks, claims, and the
+periodic sync schedule. Registered onto the board group by cli.py.
 """
 
 from __future__ import annotations
@@ -8,18 +8,19 @@ import json
 import shutil
 import sys
 import time
+from dataclasses import replace
 
 import click
 
 from manifest_agent.board import hookconfig, remote, schedule
 from manifest_agent.board.config import BoardConfig, load_config
 from manifest_agent.board.hookio import CLIENTS, emit, handle, neutral_reply
-from manifest_agent.board.ledger import Ledger, LedgerState
+from manifest_agent.board.ledger import Ledger, LedgerState, Written
 from manifest_agent.board.locking import LockBusy
-from manifest_agent.board.model import Step, WorkItem
+from manifest_agent.board.model import Step
 from manifest_agent.board.reports import locked
 from manifest_agent.board.structure import load_layout
-from manifest_agent.board.sync import adopted_link
+from manifest_agent.board.sync import card_payload, merge
 from manifest_agent.hooks.core import (
     ProtocolError,
     parse_event_object,
@@ -79,32 +80,18 @@ def hooks_show(client: str, manifest_bin: str | None) -> None:
 
 
 def _adopt_claim(
-    state: LedgerState, config: BoardConfig, layout, card, harness: str, session: str
-) -> WorkItem:
-    """Take a claimed card into this device's ledger; the next sync rewrites it."""
-    kind, _, ref = card.source.partition(" ")
-    item = WorkItem(
-        item_id=card.item_id,
-        title=card.title,
-        workstream=card.workstream or config.default_workstream,
-        device=config.device,
-        harness=harness,
-        step=Step.PLANNING,
-        summary=card.summary,
-        source=kind or "report",
-        source_ref=ref or None,
-        session=session or None,
-    )
-    state.items[item.item_id] = item
-    task = {
-        "id": card.task_id,
-        "project_id": layout.projects[item.workstream],
-        "section_id": layout.section_id(item.workstream, Step.QUEUED),
+    state: LedgerState, config: BoardConfig, card, harness: str, session: str
+) -> None:
+    """Take a claimed card on here; the next sync rewrites its footer."""
+    state.written[card.item_id] = Written(card.task_id, harness, session or None)
+    state.queue[card.item_id] = {
+        **state.queue.get(card.item_id, {}),
+        "workstream": card.workstream or config.default_workstream,
+        "device": config.device,
+        "harness": harness,
+        "step": Step.PLANNING.value,
+        "session": session or None,
     }
-    link = state.cards.get(item.item_id) or adopted_link(layout, task, time.time())
-    link.owner, link.pushed_step, link.pushed_digest = "", "", ""
-    state.cards[item.item_id] = link
-    return item
 
 
 @click.command("claim")
@@ -124,7 +111,7 @@ def claim(ref: str, harness: str, session: str) -> None:
         won, held = remote.claim(client, config, layout, card, harness, session)
         if won:
             with locked(Ledger(), config) as state:
-                _adopt_claim(state, config, layout, card, harness, session)
+                _adopt_claim(state, config, card, harness, session)
     except (*_cli()._FAILURES, remote.RemoteScopeError) as error:
         raise click.ClickException(str(error)) from error
     if not won:
@@ -136,19 +123,42 @@ def claim(ref: str, harness: str, session: str) -> None:
 @click.command("release")
 @click.argument("item_id")
 def release(item_id: str) -> None:
-    """Give a claimed card back to the queue and stop syncing it here."""
+    """Give a claimed card back to Up next as open work; stop syncing it here.
+
+    The card's footer goes back to unassigned on the handoff device (or this
+    one when none is set), so whichever device holds it next is on the card.
+    """
     config = load_config()
     try:
         client, layout = _client_and_layout(config)
         card = remote.find_card(client, config, layout, item_id)
         text = remote.release_text(config.bot_marker, config.device)
         remote.post_comment(client, layout, card.task_id, text)
+        _reset_to_open(client, config, layout, card)
         with locked(Ledger(), config) as state:
-            state.items.pop(card.item_id, None)
-            state.cards.pop(card.item_id, None)
+            state.written.pop(card.item_id, None)
+            state.queue.pop(card.item_id, None)
     except (*_cli()._FAILURES, remote.RemoteScopeError) as error:
         raise click.ClickException(str(error)) from error
     click.echo(f"released {card.item_id}")
+
+
+def _reset_to_open(client, config: BoardConfig, layout, card) -> None:
+    """Rewrite a released card as open work in Up next."""
+    fields = {
+        "device": config.handoff.device or config.device,
+        "harness": remote.UNASSIGNED,
+        "step": Step.QUEUED.value,
+    }
+    item = replace(merge(config, card.item_id, card, fields), session=None)
+    head = layout.step_of(layout.section_id(item.workstream, Step.QUEUED))
+    head = head or Step.QUEUED
+    count = card.seen.count if card.seen else 0
+    if card.step != head.value:
+        remote.move_card(client, config, layout, card.task_id, config.columns[head])
+    payload = card_payload(config, item, remote.Seen(head, count, time.time()))
+    remote.live_task(client, layout, card.task_id)
+    client.update_task(card.task_id, payload)
 
 
 @click.command("queue")

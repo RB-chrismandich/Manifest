@@ -1,0 +1,167 @@
+"""Reading this device's cards from Todoist, and commenting on them.
+
+:class:`BoardView` reads the board's live tasks once per pass and turns them
+into :class:`~manifest_agent.board.remote.Card` objects. It decides which
+cards are this device's: the ones whose footer names this device, or that it
+last wrote (``LedgerState.written``), unless another device holds a claim.
+:class:`~manifest_agent.board.sync.BoardSync` builds the writes on top.
+"""
+
+from __future__ import annotations
+
+from manifest_agent.board import directives, remote
+from manifest_agent.board.config import BoardConfig
+from manifest_agent.board.ledger import LedgerState
+from manifest_agent.board.model import Directive
+from manifest_agent.board.remote import Card, Seen
+from manifest_agent.board.structure import Layout
+from manifest_agent.board.todoist import TodoistClient
+
+
+class ScopeError(RuntimeError):
+    """A card resolved to a project outside the board; refusing to touch it."""
+
+
+class BoardView:
+    def __init__(
+        self, client: TodoistClient, config: BoardConfig, layout: Layout
+    ) -> None:
+        self.client = client
+        self.config = config
+        self.layout = layout
+        # Live board tasks. Pull always rereads Todoist; push reuses that read
+        # only right after pull, and archive_done only right after pull/push.
+        self._snapshot: dict[str, dict] | None = None
+        self._authors: frozenset[str] | None = None  # read on first command
+        self._comments: dict[str, list[dict]] = {}  # task id -> its comments
+
+    # -- reading the board -----------------------------------------------------
+
+    def _active_tasks(self) -> dict[str, dict]:
+        """Active tasks in the board's projects, read once per pass."""
+        if self._snapshot is None:
+            self._snapshot = {}
+            self._comments = {}
+            for project_id in sorted(self.layout.project_ids()):
+                for task in self.client.list_objects(
+                    "tasks", {"project_id": project_id}
+                ):
+                    self._snapshot[str(task["id"])] = task
+        return self._snapshot
+
+    def _card(self, task_id: str) -> Card | None:
+        task = self._active_tasks().get(task_id)
+        return remote.to_card(task, self.config, self.layout) if task else None
+
+    def _cards(self) -> list[Card]:
+        cards = (
+            remote.to_card(task, self.config, self.layout)
+            for task in self._active_tasks().values()
+        )
+        return [card for card in cards if card is not None]
+
+    def comments(self, task_id: str) -> list[dict]:
+        """A card's comments, read once per pass."""
+        if task_id not in self._comments:
+            self._comments[task_id] = self.client.list_objects(
+                "comments", {"task_id": task_id}
+            )
+        return self._comments[task_id]
+
+    def held_elsewhere(self, card: Card) -> bool:
+        """Another device holds a claim on the card."""
+        held = remote.winner(self.comments(card.task_id), self.config.bot_marker)
+        return held is not None and held.get("device") != self.config.device
+
+    def _mine(self, state: LedgerState, card: Card) -> bool:
+        """The card is this device's to sync (before claims are checked)."""
+        link = state.written.get(card.item_id)
+        if link is not None:
+            return not link.retired and link.task_id == card.task_id
+        return card.device == self.config.device
+
+    def my_cards(self, state: LedgerState) -> list[Card]:
+        """This device's live cards that no other device has claimed."""
+        return [
+            card
+            for card in self._cards()
+            if self._mine(state, card) and not self.held_elsewhere(card)
+        ]
+
+    def new_comments(
+        self, state: LedgerState, card: Card, rebuilt: bool, now: float
+    ) -> list[Directive]:
+        """Directives for the card's comments this device has not handled.
+
+        On a card the ledger has no record of (``rebuilt``), comments already
+        there are marked handled instead, so a reset ledger replays nothing.
+        """
+        found = []
+        for comment in self.comments(card.task_id):
+            directive_id = f"comment:{comment['id']}"
+            content = str(comment.get("content", ""))
+            if state.known(directive_id) or directives.is_bot_comment(
+                content, self.config.bot_marker
+            ):
+                continue
+            if rebuilt:
+                state.acked[directive_id] = {
+                    "by": "rebuild",
+                    "at": now,
+                    "task": card.task_id,
+                }
+                continue
+            authorized = True
+            if directives.command_of(content) is not None:
+                if self._authors is None:
+                    self._authors = allowed_authors(self.client, self.config)
+                authorized = str(comment.get("posted_uid") or "") in self._authors
+            found.append(
+                directives.from_comment(
+                    card.item_id, comment, now, authorized=authorized
+                )
+            )
+        return found
+
+    def _set_seen(self, card: Card, seen: Seen) -> None:
+        task = self._active_tasks()[card.task_id]
+        description = remote.with_seen(str(task.get("description") or ""), seen)
+        self.client.update_task(card.task_id, {"description": description})
+        task["description"] = description
+
+    def user_task_open(self, card: Card) -> bool:
+        """A handoff whose own task is still open: the handoff closes that first."""
+        kind, _, ref = card.source.partition(" ")
+        if kind != "gtd" or not ref:
+            return False
+        task = self.client.get_task(ref)
+        return bool(task) and not task.get("checked") and not task.get("is_deleted")
+
+    # -- comments from agents -------------------------------------------------
+
+    def comment(self, task_id: str, text: str, author: str) -> str:
+        """Post a bot-marked comment (agent update, receipt, or peer review)."""
+        task = self.client.get_task(task_id)
+        live = (
+            task is not None
+            and not task.get("checked")
+            and not task.get("is_deleted")
+            and str(task.get("project_id")) in self.layout.project_ids()
+        )
+        if not live:
+            raise ScopeError(
+                f"card {task_id} is no longer active on the agent board; "
+                "not touching it"
+            )
+        body = f"{self.config.bot_marker} {author}: {text.strip()}"
+        created = self.client.create_object(
+            "comments", {"task_id": task_id, "content": body}
+        )
+        return str(created["id"])
+
+
+def allowed_authors(client: TodoistClient, config: BoardConfig) -> frozenset[str]:
+    """Todoist user ids whose comments may control agents."""
+    if config.control.authorized_users:
+        return frozenset(config.control.authorized_users)
+    return frozenset({str(client.current_user()["id"])})

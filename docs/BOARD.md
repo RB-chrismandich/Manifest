@@ -9,7 +9,7 @@ ask for a peer review without opening a terminal.
 `manifest board` is a local CLI that keeps a Todoist board in step with your agents:
 
 - **Who can take part**: any local agent or harness that can run the installed
-  `manifest` CLI and reach that machine's ledger. Claude Code, Codex, Gemini CLI
+  `manifest` CLI on a machine with the Todoist token. Claude Code, Codex, Gemini CLI
   and Antigravity can report automatically through their own hooks; others call
   `report`, `inbox` and `ack`.
 - **Directives are delivered, not executed**: `/cancel`, `/review codex` and the
@@ -83,9 +83,38 @@ manifest board report --item fix-login --title "Fix login redirect" \
   --summary "Reproduced; writing the test" --url https://github.com/...
 ```
 
-`report` only writes the local ledger (`~/.local/state/manifest/board/`), so it
-is safe to call from hooks and never blocks on the network. `--item` is any
-stable id for the piece of work; later reports update the same card.
+`report` only queues the change in the local ledger
+(`~/.local/state/manifest/board/`), so it is safe to call from hooks and never
+blocks on the network; the next `sync` writes it to the card. `--item` is any
+stable id for the piece of work; later reports update the same card, and a
+report that gives only some fields keeps the rest from the card.
+
+## Where the record lives
+
+Todoist is the record. A card's column, labels, title and description hold the
+whole item: the summary, then a footer after a `---` line with the device,
+harness, step, session, source, link, the column sync last saw, and the
+`manifest-item` id. Comments on the card are the log of what you and agents
+said. Handoff state is in `[manifest] handoff` comments on your own task, and
+the daily scan's history is in the comments of one "Manifest scan log" task in
+the Agents project. Any device can rebuild what it needs from these.
+
+Each device keeps four things locally, because Todoist cannot hold them
+safely:
+
+- **the hook queue**: reports and session starts not yet written to a card, so
+  a hook answers at once and works offline;
+- **the inbox and acks**: comments and moves pulled for this device's
+  sessions, who was shown each one, and who acknowledged it, so one session
+  takes each and nothing is shown again after an ack;
+- **the last-write checkpoint**: which card each item was last written to, so
+  a sync that stopped halfway finishes without duplicating cards, and a card
+  you checked off is never brought back;
+- **the token**, in its own file (see [Credentials](#credentials)).
+
+If you delete the ledger, the next sync finds this device's cards by their
+footers and carries on. Comments already on those cards are treated as handled
+rather than delivered again.
 
 ## Syncing
 
@@ -106,8 +135,8 @@ and a public HTTPS endpoint, which a laptop does not have.
 
 Each sync reads Todoist before it writes: cards you deleted, checked off, or
 moved out of the Agents project are retired first, and a card is only written
-to while its live task is active on a board. The ledger is saved after every
-write to Todoist, so a sync that fails halfway (a network error, a rate limit)
+to while its live task is active on a board. The last-write checkpoint is saved
+after every write to Todoist, so a sync that fails halfway (a network error, a rate limit)
 keeps what it already did; the next run picks up from there without
 duplicating cards, and a card whose create went through but was never recorded
 is found again by its `manifest-item` line.
@@ -151,19 +180,22 @@ agent. On the next sync Manifest:
 
 1. queues a card for it in **Up next** on the matching board, with the task's
    description as the card summary;
-2. adds your `waiting` label to the task, so it shows in your Waiting for list.
+2. adds a `[manifest] handoff` comment to your task naming the labels it adds;
+3. adds your `waiting` label to the task, so it shows in your Waiting for list.
 
 When the card reaches **Done** (the agent reports done, or you drag it there),
 your task is checked off. If the card is checked off or deleted before Done,
-the task comes back to you: Manifest removes the `waiting` label it added and
-the `agent` label. If you check off or delete your task first, the agent gets
-an `archive` directive.
+the task comes back to you: Manifest adds a `[manifest] handoff returned`
+comment and removes the labels it added and the `agent` label. If you check off
+or delete your task first, Manifest checks off the card with a note, and the
+agent gets an `archive` directive at its next sync. To hand a returned task
+over again, put the `agent` label back.
 
 The same `agent` label marks board cards and handoffs; a task counts as a
 handoff only when it is outside the Agents project, so the two never mix.
 Tasks already labelled `waiting` are skipped, since someone already holds them.
 These are the only tasks outside the board that Manifest reads, and it only
-changes their labels or checks them off.
+changes their labels, adds its comments, or checks them off.
 
 Map your projects to boards in `~/.config/manifest/board.yml`; sub-projects
 follow their parent, and an unmapped project uses a board with the same name,
@@ -180,8 +212,9 @@ handoff:
 `device` is required. Until it names a device, no device takes new handoffs
 and `sync` says so. One intake device means one card per task: if two machines
 both read a newly labelled task before either marked it waiting, each would
-queue a card, and two agents could then claim and do the same task. Every
-device still checks off or hands back the handoffs it already took.
+queue a card, and two agents could then claim and do the same task. The intake
+device also checks off or hands back every handoff, since each one's state is
+on Todoist.
 
 Turn it off with `handoff: {enabled: false}`.
 
@@ -203,7 +236,10 @@ manifest board scan --prompt     # the instructions an agent follows
 
 Tasks already labelled `agent`, `could-agent` or `waiting`, sub-tasks, and
 tasks inside Agents are never listed. A reviewed task is not listed again for
-`rescan_days` (30), and one scan lists at most `max_tasks` (40).
+`rescan_days` (30), and one scan lists at most `max_tasks` (40). Which tasks
+were reviewed, and when, is kept as comments on a "Manifest scan log" task that
+the first `--done` or `--suggest` makes in the Agents project; leave it open.
+Deleting it only means tasks get looked at again.
 
 The scan does not run until you schedule it. To turn it on, run the prompt
 through an agent once a day from a timer on one machine, for example:

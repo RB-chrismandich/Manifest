@@ -51,7 +51,7 @@ def _queue(item_id, action, did, target=None, text=""):
 
 
 def _step(item_id="x"):
-    return Ledger().read().items[item_id].step
+    return Step(Ledger().read().queue[item_id]["step"])
 
 
 # -- spool: a consumed entry is never replayed ------------------------------------
@@ -67,12 +67,12 @@ def test_writer_between_unlock_and_cleanup_does_not_replay_the_spool(xdg, monkey
         if not interleaved:  # writer B runs after A unlocks, before A cleans up
             interleaved.append(True)
             with locked(ledger, config) as state:
-                assert state.items["x"].step is Step.DONE
+                assert state.queue["x"]["step"] == Step.DONE.value
         cleanup(paths)
 
     monkeypatch.setattr(Spool, "discard", staticmethod(discard_late))
     with locked(ledger, config) as state:  # writer A
-        assert state.items["x"].step is Step.WORKING
+        assert state.queue["x"]["step"] == Step.WORKING.value
         apply_report(state, config, "x", {"step": Step.DONE.value})
 
     assert interleaved and _step() is Step.DONE

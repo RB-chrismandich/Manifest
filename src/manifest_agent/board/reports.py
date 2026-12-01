@@ -46,28 +46,25 @@ def session_item_id(harness: str, device: str, session: str) -> str:
 
 def apply_report(
     state: LedgerState, config: BoardConfig, item_id: str, fields: dict[str, Any]
-) -> WorkItem:
-    """Merge one report into the item (fields set to None are left alone)."""
-    prior = state.items.get(item_id)
-    base = (
-        prior.to_dict()
-        if prior
-        else {
-            "item_id": item_id,
-            "workstream": config.default_workstream,
-            "device": config.device,
-            "harness": "unknown",
-            "step": Step.QUEUED.value,
-        }
-    )
+) -> dict[str, Any]:
+    """Queue one report for the next push (fields set to None are left alone).
+
+    Reports for the same item merge, newest last. The card itself fills in
+    what a report leaves out, so only an item with no card yet needs a title.
+    """
     updates = {key: value for key, value in fields.items() if value is not None}
-    merged = {**base, **updates}
-    if not merged.get("title"):
+    if "step" in updates:
+        updates["step"] = Step(updates["step"]).value
+    unknown = set(updates) - set(WorkItem.__dataclass_fields__)
+    if unknown:
+        raise ValueError(f"{item_id}: unknown report fields {sorted(unknown)}")
+    merged = {**state.queue.get(item_id, {}), **updates}
+    if not merged.get("title") and state.written.get(item_id) is None:
         raise ValueError(f"{item_id}: --title is required for a new item")
-    config.workstream(merged["workstream"])
-    item = WorkItem.from_dict(merged)
-    state.items[item_id] = item
-    return item
+    if merged.get("workstream"):
+        config.workstream(merged["workstream"])
+    state.queue[item_id] = merged
+    return merged
 
 
 def apply_ack(state: LedgerState, payload: dict[str, Any]) -> int:

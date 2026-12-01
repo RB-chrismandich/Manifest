@@ -7,8 +7,14 @@ from click.testing import CliRunner
 
 from manifest_agent.board import cli
 from manifest_agent.board.handoff import GtdHandoff
-from manifest_agent.board.ledger import Ledger, LedgerState
-from manifest_agent.board.scan import ScanError, TaskScan, mark_scanned, scan_prompt
+from manifest_agent.board.ledger import LedgerState
+from manifest_agent.board.scan import (
+    LOG_KEY,
+    LOG_TITLE,
+    ScanError,
+    TaskScan,
+    scan_prompt,
+)
 
 DAY = 24 * 3600
 
@@ -35,7 +41,7 @@ def test_candidates_are_only_unheld_tasks_outside_the_board(fake, config, layout
     _task(fake, home, "Subtask", parent_id=parent["id"])
     _task(fake, layout.projects["dev"], "A board card")
 
-    found = TaskScan(fake, config, layout).candidates(LedgerState(), now=0.0)
+    found = TaskScan(fake, config, layout).candidates(now=0.0)
 
     assert {row["task_id"] for row in found} == {keep["id"], parent["id"]}
     row = next(row for row in found if row["task_id"] == keep["id"])
@@ -46,14 +52,33 @@ def test_candidates_are_only_unheld_tasks_outside_the_board(fake, config, layout
 
 def test_reviewed_tasks_wait_out_the_rescan_window(fake, config, layout, home):
     task = _task(fake, home, "Draft the HOA letter")
-    state = LedgerState()
-    mark_scanned(state, [task["id"]], now=0.0)
+    scan = TaskScan(fake, config, layout)
+    scan.mark_scanned([task["id"]], now=0.0)
 
-    assert TaskScan(fake, config, layout).candidates(state, now=29 * DAY) == []
-    again = TaskScan(fake, config, layout).candidates(state, now=30 * DAY)
+    assert scan.candidates(now=29 * DAY) == []
+    again = scan.candidates(now=30 * DAY)
 
     assert [row["task_id"] for row in again] == [task["id"]]
-    assert state.scanned == {}
+
+
+def test_the_scan_log_is_one_task_in_the_agents_project(fake, config, layout, home):
+    first = _task(fake, home, "Renew the car registration")
+    second = _task(fake, home, "Book the vet")
+    scan = TaskScan(fake, config, layout)
+
+    scan.mark_scanned([first["id"]], now=0.0)
+    scan.mark_scanned([second["id"]], now=10.0)
+
+    [log] = fake.find("tasks", content=LOG_TITLE)
+    assert log["project_id"] == layout.root_id
+    assert LOG_KEY in log["description"]
+    notes = [c["content"] for c in fake.find("comments", task_id=log["id"])]
+    assert notes == [
+        f"[manifest] scanned 0: {first['id']}",
+        f"[manifest] scanned 10: {second['id']}",
+    ]
+    assert scan.reviewed(now=20.0) == {first["id"], second["id"]}
+    assert log["id"] not in {row["task_id"] for row in scan.candidates(now=20.0)}
 
 
 def test_candidates_stop_at_max_tasks(fake, config, layout, home):
@@ -63,22 +88,21 @@ def test_candidates_stop_at_max_tasks(fake, config, layout, home):
         _task(fake, home, f"task {index}")
     small = replace(config, scan=replace(config.scan, max_tasks=2))
 
-    assert len(TaskScan(fake, small, layout).candidates(LedgerState(), now=0.0)) == 2
+    assert len(TaskScan(fake, small, layout).candidates(now=0.0)) == 2
 
 
 def test_suggest_adds_only_the_label_and_one_marked_comment(fake, config, layout, home):
     task = _task(fake, home, "Find a dentist open Saturdays", labels=["next"])
-    state = LedgerState()
+    scan = TaskScan(fake, config, layout)
 
-    TaskScan(fake, config, layout).suggest(
-        state, task["id"], "  Search and list\n three.  "
-    )
+    scan.suggest(task["id"], "  Search and list\n three.  ")
 
     assert fake.objects["tasks"][task["id"]]["labels"] == ["next", "could-agent"]
     [note] = fake.find("comments", task_id=task["id"])
     assert note["content"] == "[manifest] could-agent: Search and list three."
-    assert sorted(fake.calls) == [("create", "comments"), ("update", task["id"])]
-    assert task["id"] in state.scanned
+    touched = [call for call in fake.calls if call[0] != "create" or call[1] != "tasks"]
+    assert ("update", task["id"]) in touched
+    assert task["id"] in scan.reviewed()
 
 
 @pytest.mark.parametrize("labels", [["agent"], ["could-agent"], ["waiting"]])
@@ -86,7 +110,7 @@ def test_suggest_refuses_held_tasks(fake, config, layout, home, labels):
     task = _task(fake, home, "Held", labels=labels)
 
     with pytest.raises(ScanError):
-        TaskScan(fake, config, layout).suggest(LedgerState(), task["id"], "do it")
+        TaskScan(fake, config, layout).suggest(task["id"], "do it")
     assert fake.calls == []
 
 
@@ -98,7 +122,7 @@ def test_suggest_refuses_board_cards_missing_tasks_and_empty_how(
 
     for task_id, how in ((card["id"], "x"), ("nope", "x"), (task["id"], "  ")):
         with pytest.raises(ScanError):
-            TaskScan(fake, config, layout).suggest(LedgerState(), task_id, how)
+            TaskScan(fake, config, layout).suggest(task_id, how)
     assert fake.calls == []
 
 
@@ -107,7 +131,7 @@ def test_swapping_could_agent_for_agent_hands_off_and_drops_the_suggestion(
 ):
     task = _task(fake, home, "Draft reply to the landlord")
     state = LedgerState()
-    TaskScan(fake, config, layout).suggest(state, task["id"], "Draft it for review.")
+    TaskScan(fake, config, layout).suggest(task["id"], "Draft it for review.")
     labels = fake.objects["tasks"][task["id"]]["labels"]
     fake.objects["tasks"][task["id"]]["labels"] = [
         "agent" if label == "could-agent" else label for label in labels
@@ -116,7 +140,7 @@ def test_swapping_could_agent_for_agent_hands_off_and_drops_the_suggestion(
     GtdHandoff(fake, config, layout).intake(state)
 
     assert fake.objects["tasks"][task["id"]]["labels"] == ["agent", "waiting"]
-    assert f"gtd-{task['id']}" in state.items
+    assert f"gtd-{task['id']}" in state.queue
 
 
 def test_suggestions_show_in_the_needs_you_filter(config):
@@ -150,7 +174,8 @@ def test_cli_lists_suggests_and_marks_reviewed(fake, config, layout, home, monke
     assert suggested.exit_code == 0, suggested.output
     assert marked.exit_code == 0, marked.output
     assert after.output.strip() == '{"tasks": []}'
-    assert set(Ledger().read().scanned) == {first["id"], second["id"]}
+    reviewed = TaskScan(fake, config, layout).reviewed()
+    assert reviewed == {first["id"], second["id"]}
 
 
 def test_cli_refusal_is_a_clean_error(fake, config, layout, home, monkeypatch):

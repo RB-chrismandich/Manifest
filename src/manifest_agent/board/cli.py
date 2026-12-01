@@ -9,6 +9,7 @@ from typing import Any
 
 import click
 
+from manifest_agent.board import remote
 from manifest_agent.board.actions import post_receipts
 from manifest_agent.board.config import BoardConfig, load_config
 from manifest_agent.board.dryrun import DryRunClient
@@ -18,7 +19,7 @@ from manifest_agent.board.locking import LockBusy, exclusive
 from manifest_agent.board.model import Action, Directive, Step
 from manifest_agent.board.reports import locked, record, session_item_id
 from manifest_agent.board.routing import for_session
-from manifest_agent.board.scan import ScanError, TaskScan, mark_scanned, scan_prompt
+from manifest_agent.board.scan import ScanError, TaskScan, scan_prompt
 from manifest_agent.board.structure import (
     Layout,
     LayoutMissing,
@@ -44,7 +45,14 @@ def _http_client() -> TodoistClient:
 # Tests replace this to drive the CLI against an in-memory fake.
 client_factory: Callable[[], TodoistClient] = _http_client
 
-_FAILURES = (TodoistError, LayoutMissing, ScopeError, ScanError, ValueError)
+_FAILURES = (
+    TodoistError,
+    LayoutMissing,
+    ScopeError,
+    ScanError,
+    ValueError,
+    remote.RemoteScopeError,
+)
 
 
 def _emit(payload: Any, as_json: bool, lines: list[str]) -> None:
@@ -190,16 +198,17 @@ def _run(
     state: LedgerState,
     checkpoint: Callable[[], None] = lambda: None,
 ) -> SyncReport:
-    """Take handoffs, pull feedback, push, tidy Done, then settle handoffs.
+    """Pull feedback, take handoffs, push, tidy Done, then settle handoffs.
 
     Pull runs before push so cards that were deleted, checked off, or moved
-    out of the board are retired before any write to them is tried.
+    out of the board are retired before any write to them is tried. The
+    board is read once, by the pull, and reused by the steps after it.
     """
     engine = BoardSync(client, config, layout, checkpoint)
-    handoff = GtdHandoff(client, config, layout, checkpoint)
-    report_ = handoff.intake(state)
-    engine.pull(state, report_)
+    handoff = GtdHandoff(client, config, layout, checkpoint, engine)
+    report_ = engine.pull(state)
     post_receipts(engine, state, report_)
+    handoff.intake(state, report_)
     engine.push(state, report_)
     engine.archive_done(state, report_)
     return handoff.reconcile(state, report_)
@@ -236,8 +245,7 @@ def _matches(
         return True
     if directive.action is Action.PEER_REVIEW:
         return directive.target_harness == harness
-    item = state.items.get(directive.item_id)
-    return item is not None and item.harness == harness
+    return directive.meta.get("harness") == harness
 
 
 def _directive_line(directive: Directive) -> str:
@@ -269,13 +277,10 @@ def comment(item_id: str, text: str, author: str) -> None:
     """Post a marked comment on an item's card (agent update or peer review)."""
     config = load_config()
     try:
-        with locked(Ledger(), config) as state:
-            card = state.cards.get(item_id)
-            if card is None:
-                raise ValueError(f"{item_id} has no card yet; run manifest board sync")
-            client = client_factory()
-            engine = BoardSync(client, config, load_layout(client, config))
-            engine.comment(card, text, author)
+        client = client_factory()
+        layout = load_layout(client, config)
+        card = remote.find_card(client, config, layout, item_id)
+        BoardSync(client, config, layout).comment(card.task_id, text, author)
     except _FAILURES as error:
         raise click.ClickException(str(error)) from error
     click.echo(f"commented on {item_id}")
@@ -305,18 +310,17 @@ def scan(
         click.echo(scan_prompt(config))
         return
     try:
-        with locked(Ledger(), config) as state:
-            client = client_factory()
-            scanner = TaskScan(client, config, load_layout(client, config))
-            if task_id:
-                scanner.suggest(state, task_id, how)
-                click.echo(f"suggested {task_id} ({config.scan.suggest_label})")
-                return
-            if reviewed:
-                mark_scanned(state, list(reviewed))
-                click.echo(f"marked {len(reviewed)} reviewed")
-                return
-            found = scanner.candidates(state)
+        client = client_factory()
+        scanner = TaskScan(client, config, load_layout(client, config))
+        if task_id:
+            scanner.suggest(task_id, how)
+            click.echo(f"suggested {task_id} ({config.scan.suggest_label})")
+            return
+        if reviewed:
+            scanner.mark_scanned(list(reviewed))
+            click.echo(f"marked {len(reviewed)} reviewed")
+            return
+        found = scanner.candidates()
     except _FAILURES as error:
         raise click.ClickException(str(error)) from error
     lines = [f"{row['task_id']}  [{row['project']}]  {row['content']}" for row in found]
@@ -326,27 +330,54 @@ def scan(
 @board.command()
 @click.option("--json", "as_json", is_flag=True)
 def status(as_json: bool) -> None:
-    """Show local items, their columns, and pending directive counts."""
+    """Show this device's cards on Todoist, queued reports, and pending feedback.
+
+    With no network it shows only what this device holds locally.
+    """
     config = load_config()
     state = Ledger().read()
-    rows = []
-    for item in state.items.values():
-        card = state.cards.get(item.item_id)
-        rows.append(
-            {
-                **item.to_dict(),
-                "card": card.task_id if card else None,
-                "column": config.columns[Step(card.section_step)] if card else None,
-                "archived": bool(card and card.completed),
-                "pending": sum(d.item_id == item.item_id for d in state.inbox),
-            }
-        )
+    rows: list[dict[str, Any]] = []
+    note = ""
+    try:
+        client = client_factory()
+        engine = BoardSync(client, config, load_layout(client, config))
+        for card in engine.my_cards(state):
+            item = card.item(config.default_workstream)
+            rows.append(
+                {
+                    **item.to_dict(),
+                    "card": card.task_id,
+                    "column": card.column or None,
+                    "queued": card.item_id in state.queue,
+                }
+            )
+    except _FAILURES as error:
+        note = f"Todoist not read ({error}); showing local state only"
+    shown = {row["item_id"] for row in rows}
+    for item_id, fields in state.queue.items():
+        if item_id not in shown:
+            link = state.live(item_id)
+            rows.append(
+                {
+                    "item_id": item_id,
+                    **{k: v for k, v in fields.items() if k != "workdir"},
+                    "card": link.task_id if link else None,
+                    "column": None,
+                    "queued": True,
+                }
+            )
+    for row in rows:
+        row["pending"] = sum(d.item_id == row["item_id"] for d in state.inbox)
     lines = [
-        f"{row['item_id']}  {row['workstream']}/{row['step']}  {row['harness']}@"
-        f"{row['device']}  {row['title']}  ({row['pending']} pending)"
+        f"{row['item_id']}  {row.get('workstream') or '?'}/{row.get('step') or '?'}  "
+        f"{row.get('harness') or '?'}@{row.get('device') or config.device}  "
+        f"{row.get('title') or ''}  ({row['pending']} pending"
+        f"{', queued' if row['queued'] else ''})"
         for row in rows
     ] or ["no items"]
-    _emit({"items": rows, "at": time.time()}, as_json, lines)
+    if note:
+        lines.append(f"note: {note}")
+    _emit({"items": rows, "at": time.time(), "note": note}, as_json, lines)
 
 
 def _register_agent_commands() -> None:
