@@ -98,18 +98,29 @@ class GtdHandoff:
 
     # -- reading ---------------------------------------------------------------
 
-    def _gtd_cards(self) -> dict[str, Card]:
+    def _gtd_cards(self, state: LedgerState) -> dict[str, Card]:
         """Live board cards for handoffs, by the user's task id.
 
-        A Done card whose handoff is settled (a recurring task's occurrence
-        closed) no longer holds its task: labelling the task again is a new
-        handoff.
+        A footer is text anyone on the board can edit, so a card counts only
+        when its item id is the one intake gives that task and it is the one
+        card for it: the card the ledger links when there is a link, and
+        otherwise the only card naming the task. A Done card whose handoff is
+        settled (a recurring task's occurrence closed) no longer holds its
+        task: labelling the task again is a new handoff.
         """
-        found = {}
+        named: dict[str, list[Card]] = {}
         for card in self.engine._cards():
             kind, _, ref = card.source.partition(" ")
-            if kind != "gtd" or not ref:
+            if kind == "gtd" and ref and card.item_id == f"{ITEM_PREFIX}{ref}":
+                named.setdefault(ref, []).append(card)
+        found = {}
+        for ref, cards in named.items():
+            link = state.written.get(f"{ITEM_PREFIX}{ref}")
+            if link is not None:
+                cards = [card for card in cards if card.task_id == link.task_id]
+            if len(cards) != 1:
                 continue
+            card = cards[0]
             if card.step == Step.DONE.value and not user_task_open(self.engine, card):
                 continue
             found[ref] = card
@@ -117,7 +128,7 @@ class GtdHandoff:
 
     def _unlinked(self, state: LedgerState) -> list[dict]:
         """Labelled tasks outside the board with no live or queued card."""
-        cards = self._gtd_cards()
+        cards = self._gtd_cards(state)
         queued = {
             str(fields.get("source_ref"))
             for fields in state.queue.values()
@@ -202,7 +213,7 @@ class GtdHandoff:
         del now  # kept for callers; every decision is read from Todoist
         if not self._active(report):
             return report
-        for ref, card in self._gtd_cards().items():
+        for ref, card in self._gtd_cards(state).items():
             self._settle(card, ref, report)
         for task in self._unlinked(state):
             record, added = self._record(str(task["id"]))
@@ -266,14 +277,23 @@ class GtdHandoff:
 
 def _handed_over(handoff: GtdHandoff, task: dict) -> bool:
     """A card's ``source`` is a footer anyone on the board can edit, so its task
-    is only written to while it is a handoff: outside the board, and labelled
-    for an agent or carrying this account's own handoff note."""
+    is only written to while it is handed over now: outside the board, and
+    either its latest handoff note is open, or a recurring occurrence is still
+    being closed, or it carries the agent label with no handoff note yet
+    (intake's note is still to come). A task handed back, or whose occurrence
+    was settled, is no target, whatever older notes it carries."""
     board = handoff.layout.project_ids() | {handoff.layout.root_id}
     if str(task.get("project_id")) in board:
         return False
-    if handoff.config.agent_label in (task.get("labels") or []):
+    ref = str(task["id"])
+    record, _added = handoff._record(ref)
+    if record == "open":
         return True
-    return handoff._record(str(task["id"]))[0] in {"open", "done"}
+    if record == "done" and is_recurring(task):
+        authors = known_authors(handoff.engine)
+        due = str((task.get("due") or {}).get("date") or "")
+        return handoff_done_due(handoff.client, handoff.config, ref, authors) == due
+    return record == "" and handoff.config.agent_label in (task.get("labels") or [])
 
 
 def _done_card_gone(handoff: GtdHandoff, state: LedgerState, task: dict) -> bool:

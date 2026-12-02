@@ -277,7 +277,7 @@ def test_a_card_footer_cannot_aim_writes_at_a_task_that_is_no_handoff(
 ):
     handoff, engine, state = parts
     private = _gtd_task(fake, home, labels=("next",), content="Private errand")
-    state.queue["gtd-forged"] = {
+    state.queue[f"gtd-{private['id']}"] = {
         "title": "Forged",
         "workstream": "family",
         "device": gtd_config.device,
@@ -293,6 +293,29 @@ def test_a_card_footer_cannot_aim_writes_at_a_task_that_is_no_handoff(
     assert report.gtd_closed == [] and private["checked"] is False
     assert private["labels"] == ["next"] and _comments(fake, private["id"]) == []
     assert any("not a handoff" in notice for notice in report.notices)
+
+
+def test_a_copied_footer_on_a_second_card_cannot_close_your_task(
+    parts, fake, home, layout
+):
+    handoff, engine, state = parts
+    task = _gtd_task(fake, home)
+    _cycle(handoff, engine, state)
+    real = fake.objects["tasks"][state.written[f"gtd-{task['id']}"].task_id]
+    fake.seed(
+        "tasks",
+        content="Copied card",
+        description=real["description"],
+        project_id=real["project_id"],
+        section_id=layout.section_id("family", Step.DONE),
+        labels=list(real["labels"]),
+        checked=False,
+    )
+
+    report = _cycle(handoff, engine, state)
+
+    assert report.gtd_closed == [] and task["checked"] is False
+    assert ("complete", task["id"]) not in fake.calls
 
 
 def test_dragging_the_card_to_done_also_closes_it(parts, fake, home, layout):

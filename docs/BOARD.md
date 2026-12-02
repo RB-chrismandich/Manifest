@@ -202,10 +202,14 @@ or delete your task first, Manifest checks off the card with a note, and the
 agent gets an `archive` directive at its next sync. To hand a returned task
 over again, put the `agent` label back.
 
-Manifest only writes to a task of yours while it is still a handoff: outside
-the board, and labelled `agent` or carrying Manifest's own handoff note. A
-card's footer can be edited by anyone on the board, so it can't aim those
-writes at another task. Before checking your task off, Manifest rereads the
+Manifest only writes to a task of yours while it is handed over now: outside
+the board, with Manifest's latest handoff note still open (or a recurring
+occurrence still being closed), or labelled `agent` before that note is made.
+A task that was handed back, or whose occurrence was settled, is never a
+target, whatever older notes it carries. A card's footer can be edited by
+anyone on the board, so Manifest also acts only on the one card for each task:
+the card its ledger links, or the only card naming that task. A copied footer
+on a second card is ignored. Before checking your task off, Manifest rereads the
 card, so a card dragged out of Done during a sync leaves your task open.
 
 The same `agent` label marks board cards and handoffs; a task counts as a
