@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Bump the eight domain bundles from 0.9.0 to 0.9.1 (patch: a skill script
+  changed), so the release workflow publishes the smoke agent's move to
+  browser-use 1.0 and the Click 8.5.1 minimum (#1113). 0.9.0 was published
+  before that change landed, and the workflow skips a version that is already
+  out. The ADHD addon stays at 0.2.8. `manifest board` (#1101) lives in the
+  `manifest-agent` package, not in a bundle, so this release does not carry it.
 - Add `manifest board`, a Todoist kanban view of agent work. Agents record
   state with `manifest board report` (local ledger, no network);
   `manifest board sync` mirrors items onto one
