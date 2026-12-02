@@ -1,12 +1,19 @@
 """A live end-to-end check against real Todoist, in a throwaway project.
 
 ``manifest board smoke --apply`` builds a separate board under a new top-level
-project named ``Manifest smoke <random>``, with its own labels (all starting
-``manifest-smoke``), its own device ledger in a temporary directory, the GTD
-handoff off and no saved filter. It exercises report, sync, comment commands,
-hook routing, a card move and a claim race, then deletes
-the project and every label it created. Nothing outside that project is read
-for changes or written, and the user's real board and ledger are not used.
+project named ``Manifest smoke <run>``, with its own labels (all starting
+``manifest-smoke-<run>``), its own device ledger in a temporary directory, the
+GTD handoff off and no saved filter. It exercises report, sync, comment
+commands, the queue to inbox to acknowledgement round trip, hook routing, a
+card move and a claim race, then deletes the project and every label it
+created. Nothing outside that project is read for changes or written, and the
+user's real board and ledger are not used.
+
+Todoist labels belong to the account, not to a project, so the run's labels
+are the one thing it makes outside its project. Each name carries the run's id,
+so nothing else can match them, and cleanup deletes only labels with that id
+that did not exist before the run. Anything cleanup could not delete is listed
+in the result as ``left_behind``.
 """
 
 from __future__ import annotations
@@ -37,7 +44,8 @@ from manifest_agent.board.todoist import (
 PREFIX = "manifest-smoke"
 
 
-def smoke_config(root: str) -> str:
+def smoke_config(root: str, prefix: str = PREFIX) -> str:
+    """The smoke board's board.yml: its own project, labels and no handoff."""
     return f"""\
 device: smoke-a
 root_project: {root}
@@ -48,14 +56,14 @@ default_workstream: dev
 needs_you_filter: ""
 done_archive_hours: 0
 labels:
-  agent: {PREFIX}
-  blocked: {PREFIX}-blocked
-  device_prefix: {PREFIX}-device-
-  harness_prefix: {PREFIX}-harness-
+  agent: {prefix}
+  blocked: {prefix}-blocked
+  device_prefix: {prefix}-device-
+  harness_prefix: {prefix}-harness-
 handoff:
   enabled: false
 scan:
-  suggest_label: {PREFIX}-suggest
+  suggest_label: {prefix}-suggest
 """
 
 
@@ -64,6 +72,7 @@ class Run:
     token: str
     home: Path
     root: str
+    prefix: str = PREFIX
     results: list[tuple[str, bool, str]] = field(default_factory=list)
 
     def check(self, name: str, ok: bool, detail: str = "") -> None:
@@ -75,7 +84,9 @@ def _isolated(run: Run, device: str = "smoke-a") -> Iterator[None]:
     """Point Manifest at the smoke config and a per-device ledger."""
     config = run.home / f"config-{device}"
     (config / "manifest").mkdir(parents=True, exist_ok=True)
-    text = smoke_config(run.root).replace("device: smoke-a", f"device: {device}")
+    text = smoke_config(run.root, run.prefix).replace(
+        "device: smoke-a", f"device: {device}"
+    )
     (config / "manifest" / "board.yml").write_text(text, "utf-8")
     saved = {
         k: os.environ.get(k) for k in ("XDG_CONFIG_HOME", "XDG_STATE_HOME", TOKEN_ENV)
@@ -155,6 +166,39 @@ def _step_commands(run: Run) -> None:
     )
 
 
+def _inbox(item_id: str) -> list[dict]:
+    code, out = board("inbox", "--item", item_id, "--json")
+    return json.loads(out) if code == 0 else []
+
+
+def _step_round_trip(run: Run) -> None:
+    """A comment on a card reaches the inbox and leaves it once acknowledged."""
+    board("report", "--item", "smoke-roundtrip", "--title", "Round trip check",
+          "--harness", "codex", "--step", "working")  # fmt: skip
+    board("sync")
+    card = _card(run, "smoke-roundtrip")
+    if card is None:
+        run.check("a card comment reaches the inbox", False, "card missing")
+        return
+    _client(run).create_object(
+        "comments", {"task_id": card.task_id, "content": "please confirm"}
+    )
+    board("sync")
+    pending = _inbox("smoke-roundtrip")
+    run.check("a card comment reaches the inbox", bool(pending), str(pending)[-200:])
+    if not pending:
+        return
+    ids = [str(d["directive_id"]) for d in pending]
+    code, out = board("ack", *ids, "--by", "smoke")
+    board("sync")
+    left = _inbox("smoke-roundtrip")
+    run.check(
+        "an acknowledged directive leaves the inbox",
+        code == 0 and not left,
+        (out + str(left))[-200:],
+    )
+
+
 def _step_hooks(run: Run) -> None:
     session = json.dumps(
         {"session_id": f"smoke-{secrets.token_hex(3)}", "cwd": "/tmp/smoke"}
@@ -213,6 +257,7 @@ def _step_claim(run: Run) -> None:
 STEPS: tuple[Callable[[Run], None], ...] = (
     _step_setup,
     _step_commands,
+    _step_round_trip,
     _step_hooks,
     _step_move,
     _step_claim,
@@ -229,31 +274,44 @@ def _delete(token: str, kind: str, object_id: str) -> None:
         pass
 
 
-def cleanup(run: Run, labels_before: set[str]) -> list[str]:
-    """Delete the smoke project tree and the labels the smoke run made."""
-    client, removed = _client(run), []
-    for project in client.list_objects("projects"):
-        if project.get("name") == run.root and not project.get("parent_id"):
-            _delete(run.token, "projects", str(project["id"]))
-            removed.append(f"project {run.root}")
-    for label in client.list_objects("labels"):
-        name = str(label.get("name") or "")
-        if name.startswith(PREFIX) and name not in labels_before:
-            _delete(run.token, "labels", str(label["id"]))
-            removed.append(f"label {name}")
-    return removed
+def cleanup(run: Run, labels_before: set[str]) -> tuple[list[str], list[str]]:
+    """Delete the smoke project tree and the labels this run made.
+
+    Returns (removed, left_behind). One failed delete does not stop the rest.
+    """
+    client, removed, left = _client(run), [], []
+    doomed = [
+        ("projects", str(project["id"]), f"project {run.root}")
+        for project in client.list_objects("projects")
+        if project.get("name") == run.root and not project.get("parent_id")
+    ]
+    doomed += [
+        ("labels", str(label["id"]), f"label {label.get('name')}")
+        for label in client.list_objects("labels")
+        if str(label.get("name") or "").startswith(run.prefix)
+        and str(label.get("name")) not in labels_before
+    ]
+    for kind, object_id, name in doomed:
+        try:
+            _delete(run.token, kind, object_id)
+            removed.append(name)
+        except Exception as error:  # constitution: exempt C-ERR — listed in left_behind
+            left.append(f"{name} ({type(error).__name__})")
+    return removed, left
 
 
 def run_smoke(token: str | None = None) -> dict[str, Any]:
     """Run every step, always clean up, and return the results."""
     token = token or resolve_token()
-    root = f"Manifest smoke {secrets.token_hex(3)}"
+    run_id = secrets.token_hex(3)
+    root = f"Manifest smoke {run_id}"
+    prefix = f"{PREFIX}-{run_id}"
     client = HttpTodoistClient(token)
     if any(p.get("name") == root for p in client.list_objects("projects")):
         raise RuntimeError(f"{root} already exists; run again")
     labels_before = {str(label.get("name")) for label in client.list_objects("labels")}
     with tempfile.TemporaryDirectory(prefix="manifest-smoke-") as home:
-        run = Run(token, Path(home), root)
+        run = Run(token, Path(home), root, prefix)
         try:
             with _isolated(run):
                 for step in STEPS:
@@ -264,10 +322,12 @@ def run_smoke(token: str | None = None) -> dict[str, Any]:
                             step.__name__.removeprefix("_step_"), False, str(error)
                         )
         finally:
-            removed = cleanup(run, labels_before)
+            removed, left = cleanup(run, labels_before)
     return {
         "project": root,
+        "labels": f"{prefix}*",
         "passed": all(ok for _, ok, _ in run.results),
         "checks": [{"check": n, "ok": ok, "detail": d} for n, ok, d in run.results],
         "cleaned_up": removed,
+        "left_behind": left,
     }

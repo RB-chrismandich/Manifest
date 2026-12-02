@@ -42,7 +42,14 @@ def test_smoke_run_passes_and_leaves_nothing_behind(xdg, fake, monkeypatch):
     result = smoke.run_smoke(token="test-token")
 
     assert result["passed"], result["checks"]
-    assert len(result["checks"]) == 8
+    assert len(result["checks"]) == 10
+    names = [c["check"] for c in result["checks"]]
+    assert "an acknowledged directive leaves the inbox" in names
+    assert result["left_behind"] == []
+    run_prefix = result["labels"].rstrip("*")
+    assert run_prefix.startswith(f"{smoke.PREFIX}-") and run_prefix != smoke.PREFIX
+    labels = [c for c in result["cleaned_up"] if c.startswith("label ")]
+    assert labels and all(c.startswith(f"label {run_prefix}") for c in labels)
     assert {p["name"] for p in fake.objects["projects"].values()} == projects_before
     assert {label["name"] for label in fake.objects["labels"].values()} == labels_before
     home = fake.find("projects", name="Home & Family")[0]
@@ -50,10 +57,35 @@ def test_smoke_run_passes_and_leaves_nothing_behind(xdg, fake, monkeypatch):
 
 
 def test_smoke_config_keeps_away_from_real_labels_and_handoff():
-    text = smoke.smoke_config("Manifest smoke x")
+    text = smoke.smoke_config("Manifest smoke x", f"{smoke.PREFIX}-x")
     assert "enabled: false" in text and 'needs_you_filter: ""' in text
     for line in text.splitlines():
         if line.strip().startswith(
             ("agent:", "blocked:", "device_prefix:", "suggest_label:")
         ):
-            assert smoke.PREFIX in line
+            assert f"{smoke.PREFIX}-x" in line
+
+
+def test_cleanup_keeps_going_and_never_touches_other_labels(xdg, fake, monkeypatch):
+    monkeypatch.setattr(smoke, "HttpTodoistClient", lambda _token: fake)
+    deletes = _fake_delete(fake)
+
+    def flaky(token: str, kind: str, object_id: str) -> None:
+        if kind == "labels" and object_id == stuck["id"]:
+            raise OSError("network")
+        deletes(token, kind, object_id)
+
+    monkeypatch.setattr(smoke, "_delete", flaky)
+    older = fake.seed("labels", name=f"{smoke.PREFIX}-blocked")  # another run's
+    project = fake.seed("projects", name="Manifest smoke abc123")
+    stuck = fake.seed("labels", name="manifest-smoke-abc123-blocked")
+    gone = fake.seed("labels", name="manifest-smoke-abc123")
+    run = smoke.Run("t", xdg, "Manifest smoke abc123", "manifest-smoke-abc123")
+
+    removed, left = smoke.cleanup(run, labels_before={older["name"]})
+
+    assert left == ["label manifest-smoke-abc123-blocked (OSError)"]
+    assert "project Manifest smoke abc123" in removed
+    assert f"label {gone['name']}" in removed
+    assert project["id"] not in fake.objects["projects"]
+    assert older["id"] in fake.objects["labels"]

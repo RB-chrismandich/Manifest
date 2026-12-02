@@ -244,11 +244,19 @@ manifest board smoke            # describe the run
 manifest board smoke --apply    # run it with your own token
 ```
 
-It builds a throwaway top-level project `Manifest smoke <random>` with its own
-labels (all starting `manifest-smoke`), a temporary local state and the handoff off,
-checks report, sync, comment commands, hook routing, a card move and a claim
-race between two devices, then deletes the project and the labels it made. It
-prints each check and exits non-zero if any failed.
+It builds a throwaway top-level project `Manifest smoke <run id>` with its own
+labels (all starting `manifest-smoke-<run id>`), a temporary local state and the
+handoff off. It checks report, sync, comment commands, the queue to inbox to
+acknowledgement round trip (a comment on a card, `inbox`, `ack`, `inbox` again),
+hook routing, a card move and a claim race between two devices, then deletes the
+project and the labels it made. Your real board, projects and ledger are not
+read or written, so there is no separate round trip to run against the live board.
+
+Todoist labels belong to the account, not to a project, so the run's labels are
+the one thing it makes outside its project. They carry the run id, cleanup
+deletes only labels with that id that did not exist before the run, and
+anything it could not delete is listed under `left_behind`. The command prints
+each check and exits non-zero if any failed or anything was left behind.
 
 ## Known limits
 

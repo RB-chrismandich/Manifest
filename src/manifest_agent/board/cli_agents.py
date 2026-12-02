@@ -240,17 +240,20 @@ def schedule_cmd(
 def smoke(apply: bool) -> None:
     """Live end-to-end check in a throwaway Todoist project, then delete it.
 
-    Uses a new top-level project and labels that all start with
-    manifest-smoke, a temporary ledger, and no GTD handoff. Your own
-    projects and the real board are not touched.
+    Uses a new top-level project, labels that all start with
+    manifest-smoke-<run id>, a temporary ledger, and no GTD handoff. Your own
+    projects and the real board are not touched. Labels are account-wide in
+    Todoist, so they are the one thing made outside the project; cleanup
+    deletes them and lists anything it could not delete.
     """
     from manifest_agent.board.smoke import PREFIX, run_smoke
 
     if not apply:
         click.echo(
-            "Would create 'Manifest smoke <random>' and labels starting "
-            f"{PREFIX}, run report/sync/comment/hook/move/claim checks, "
-            "then delete them. Re-run with --apply."
+            "Would create the project 'Manifest smoke <run id>' and labels "
+            f"starting {PREFIX}-<run id>, run report/sync/comment, "
+            "inbox/ack round trip, hook, move and claim checks, then delete "
+            "them. Re-run with --apply."
         )
         return
     try:
@@ -258,7 +261,7 @@ def smoke(apply: bool) -> None:
     except _cli()._FAILURES as error:
         raise click.ClickException(str(error)) from error
     click.echo(json.dumps(result, indent=2))
-    if not result["passed"]:
+    if not result["passed"] or result["left_behind"]:
         raise SystemExit(1)
 
 
