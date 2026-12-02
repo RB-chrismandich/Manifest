@@ -200,7 +200,11 @@ while it sits in Done counts as Done too, even if no sync saw it there. If the
 card is checked off or deleted before Done, the task comes back to you: Manifest adds a `[manifest] handoff returned`
 comment and removes the labels it added and the `agent` label. If you check off
 or delete your task first, Manifest checks off the card with a note, and the
-agent gets an `archive` directive at its next sync. To hand a returned task
+agent gets an `archive` directive at its next sync. A recurring task's handoff
+is for the occurrence that was due when it was handed over, and its handoff
+note names that date. If you check that occurrence off yourself, the card is
+checked off too, the task comes back to you with a `[manifest] handoff returned`
+comment, and the next occurrence is never closed for it. To hand a returned task
 over again, put the `agent` label back.
 
 Manifest only writes to a task of yours while it is handed over now: outside

@@ -204,12 +204,13 @@ def is_recurring(task: dict) -> bool:
 
 
 HANDOFF_ADDED = " · added labels: "
+OCCURRENCE_DUE = " for the occurrence due "
 
 
-def handoff_record(
+def _handoff_notes(
     client: TodoistClient, config: BoardConfig, task_id: str, authors: frozenset[str]
-) -> tuple[str, list[str]]:
-    """The latest handoff note on the task: ("open"|"returned"|"done"|"", labels).
+) -> list[str]:
+    """The task's handoff notes from ``authors``, oldest first.
 
     Only notes from ``authors`` count: anyone sharing the project could type
     the marker.
@@ -220,9 +221,17 @@ def handoff_record(
         enumerate(remote.from_authors(found, authors)),
         key=lambda pair: (str(pair[1].get("posted_at") or ""), pair[0]),
     )
+    contents = (str(comment.get("content") or "") for _index, comment in comments)
+    return [content for content in contents if content.startswith(prefix)]
+
+
+def handoff_record(
+    client: TodoistClient, config: BoardConfig, task_id: str, authors: frozenset[str]
+) -> tuple[str, list[str]]:
+    """The latest handoff note on the task: ("open"|"returned"|"done"|"", labels)."""
+    prefix = f"{config.bot_marker} handoff"
     state, labels = "", []
-    for _index, comment in comments:
-        content = str(comment.get("content") or "")
+    for content in _handoff_notes(client, config, task_id, authors):
         if content.startswith(f"{prefix} returned"):
             state = "returned"
         elif content.startswith(f"{prefix} done"):
@@ -239,15 +248,23 @@ def handoff_done_due(
 ) -> str | None:
     """The due date named by the latest ``handoff done`` note, if any."""
     prefix = f"{config.bot_marker} handoff done: "
-    found = client.list_objects("comments", {"task_id": task_id})
     due = None
-    for _index, comment in sorted(
-        enumerate(remote.from_authors(found, authors)),
-        key=lambda pair: (str(pair[1].get("posted_at") or ""), pair[0]),
-    ):
-        content = str(comment.get("content") or "")
+    for content in _handoff_notes(client, config, task_id, authors):
         if content.startswith(prefix) and " due " in content:
             due = content.partition(" due ")[2].partition(",")[0]
+    return due
+
+
+def handoff_open_due(
+    client: TodoistClient, config: BoardConfig, task_id: str, authors: frozenset[str]
+) -> str | None:
+    """The occurrence the latest open handoff note accepted, if it names one."""
+    prefix = f"{config.bot_marker} handoff: "
+    due = None
+    for content in _handoff_notes(client, config, task_id, authors):
+        if content.startswith(prefix):
+            text = content.partition(HANDOFF_ADDED)[0]
+            due = text.partition(OCCURRENCE_DUE)[2] or None
     return due
 
 

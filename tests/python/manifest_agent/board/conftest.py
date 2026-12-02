@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from manifest_agent.board.config import BoardConfig, load_config
+from manifest_agent.board.config import BoardConfig, HandoffConfig, load_config
+from manifest_agent.board.handoff import GtdHandoff
+from manifest_agent.board.ledger import LedgerState
 from manifest_agent.board.structure import Layout, apply_layout
+from manifest_agent.board.sync import BoardSync
 from tests.python.manifest_agent.board._fake_todoist import FakeTodoist
 
 
@@ -44,3 +48,26 @@ def layout(fake: FakeTodoist, config: BoardConfig) -> Layout:
     built = apply_layout(fake, config)
     fake.calls.clear()
     return built
+
+
+@pytest.fixture
+def gtd_config(config):
+    handoff = HandoffConfig(
+        enabled=True,
+        waiting_label="waiting",
+        device=config.device,
+        projects={"Home & Family": "family", "Builds": "maker"},
+    )
+    return replace(config, handoff=handoff)
+
+
+@pytest.fixture
+def home(fake):
+    return fake.find("projects", name="Home & Family")[0]["id"]
+
+
+@pytest.fixture
+def parts(fake, gtd_config, layout):
+    handoff = GtdHandoff(fake, gtd_config, layout)
+    engine = BoardSync(fake, gtd_config, layout)
+    return handoff, engine, LedgerState()
