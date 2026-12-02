@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- Stop reporting Antigravity (agy) as DEGRADED because version-pin and
+  compose-commandments have no save hook there. A new `on_demand` component
+  mode marks a check the harness runs only when its skill is invoked: the
+  harness stays READY, and the report adds a `limitation:` line (JSON:
+  `limitations`) saying the check never runs on save and pointing at
+  pre-commit or CI. A broken install still reports DEGRADED. The capability
+  matrix shows these cells as `ON-DEMAND(...)`. Codex, Devin and OMP keep
+  their existing `degraded` declarations for now.
+- Run the same two checks outside the editor. `.pre-commit-hooks.yaml` lets
+  any repository add `version-pin` (blocking `--check`; needs pip, docker and
+  network to resolve pins) and `compose-commandments` (blocking `--strict`,
+  offline, needs PyYAML). This repository's own pre-commit config, which the
+  CI changed-files gate runs, now runs compose-commandments as a blocking hook
+  and version-pin warn-only, since `tests/requirements-*.txt` carry no hashes
+  yet.
 - Bump the eight domain bundles from 0.9.0 to 0.9.1 (patch: a skill script
   changed), so the release workflow publishes the smoke agent's move to
   browser-use 1.0 and the Click 8.5.1 minimum (#1113). 0.9.0 was published

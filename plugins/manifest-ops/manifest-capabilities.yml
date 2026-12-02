@@ -19,8 +19,11 @@ components:
           reason: Codex exposes the on-demand version-pin skill but has no native file-save hook surface.
         cursor: {mode: generated}
         antigravity:
-          mode: degraded
-          reason: Antigravity exposes the on-demand version-pin skill but has no native file-save hook surface.
+          mode: on_demand
+          reason: >-
+            Antigravity has no file-save hook, so version-pin runs only when the
+            version-pin skill is invoked, never on save. For automatic checks, run
+            the version-pin pre-commit hook or CI.
         devin:
           mode: degraded
           reason: Devin exposes the on-demand version-pin skill but has no native file-save hook surface.
@@ -36,8 +39,11 @@ components:
           reason: Codex exposes the on-demand docker-compose-commandments skill but has no native file-save hook surface.
         cursor: {mode: generated}
         antigravity:
-          mode: degraded
-          reason: Antigravity exposes the on-demand docker-compose-commandments skill but has no native file-save hook surface.
+          mode: on_demand
+          reason: >-
+            Antigravity has no file-save hook, so compose-commandments runs only when
+            the docker-compose-commandments skill is invoked, never on save. For
+            automatic checks, run the compose-commandments pre-commit hook or CI.
         devin:
           mode: degraded
           reason: Devin exposes the on-demand docker-compose-commandments skill but has no native file-save hook surface.

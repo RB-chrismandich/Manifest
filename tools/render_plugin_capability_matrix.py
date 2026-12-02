@@ -34,7 +34,7 @@ _COMPONENT_KINDS = (
     ("runtime", "runtime"),
     ("guidance", "guidance"),
 )
-_ALLOWED_PREFIXES = ("READY", "DEGRADED(", "BLOCKED(", "N/A(")
+_ALLOWED_PREFIXES = ("READY", "ON-DEMAND(", "DEGRADED(", "BLOCKED(", "N/A(")
 
 
 def _omp_cell(status: Any | None, *, optional: bool = False) -> str:
@@ -70,6 +70,8 @@ def _status(status: Any, *, optional: bool = False) -> str:
         return "READY"
     if status.mode == "not_applicable":
         return f"N/A({status.reason or 'harness-specific contract surface'})"
+    if status.mode == "on_demand":
+        return f"ON-DEMAND({status.reason or 'runs only when invoked'})"
     if status.mode == "degraded":
         return f"DEGRADED({status.reason or 'contract-declared degradation'})"
     if status.mode == "unsupported":

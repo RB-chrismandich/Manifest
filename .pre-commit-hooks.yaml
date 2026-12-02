@@ -1,0 +1,33 @@
+# Hooks other repositories can use from Manifest, so the manifest-ops checks run
+# on every commit and in CI whichever editor or agent changed the file. In-editor
+# save hooks exist only in Claude Code and Cursor; Antigravity, Codex, Devin and
+# OMP run these checks only when the skill is invoked.
+#
+#   repos:
+#     - repo: https://github.com/RB-chrismandich/Manifest
+#       rev: <release tag or commit>
+#       hooks:
+#         - id: version-pin
+#         - id: compose-commandments
+#
+# Both run from a clone of this repository with the system interpreters
+# (`language: script`): bash 3.2+ and python3 for version-pin, python3 with
+# PyYAML for compose-commandments.
+
+# Fails when a dependency file has a loose pin or no integrity hash. It resolves
+# the suggested pin with pip and docker, so those tools and network access are
+# needed for a clean report; an entry it cannot resolve also fails the hook.
+- id: version-pin
+  name: version-pin (exact, hashed dependency pins)
+  entry: plugins/manifest-ops/runtime/bin/version_pin.sh --check
+  language: script
+  files: (^|/)(requirements[^/]*\.txt|(docker-)?compose\.ya?ml|Dockerfile(\.[^/]*)?|[^/]*\.Dockerfile)$
+  require_serial: true
+
+# Fails on any DC-001..DC-010 finding (exit 1) or a compose file it could not
+# read (exit 2). Offline; needs PyYAML.
+- id: compose-commandments
+  name: compose-commandments (docker-compose DC-001..DC-010)
+  entry: tools/pre_commit/compose_commandments.py
+  language: script
+  files: (^|/)(docker-)?compose(\.[^/]+)?\.ya?ml$

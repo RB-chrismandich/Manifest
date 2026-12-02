@@ -95,6 +95,8 @@ def _emit(context: click.Context, report: ServiceReport, as_json: bool) -> None:
                 click.echo(f"    error: {error}")
             for warning in result.warnings:
                 click.echo(f"    warning: {warning}")
+            for limitation in result.limitations:
+                click.echo(f"    limitation: {limitation}")
         for note in report.notes:
             click.echo(f"  note: {note}")
         for error in report.errors:
