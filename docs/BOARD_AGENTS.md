@@ -215,8 +215,9 @@ original task when the card reaches Done, even if the card was checked off
 there before it synced. Feedback pulled from the card before the claim goes to
 the claimant; feedback from an earlier card for the same task stays with that
 earlier attempt. `release` puts the card back in Up
-next as an unassigned card of the intake device. Only the device that holds the
-claim can release it; another device's `release` is refused and changes nothing.
+next as an unassigned card of the intake device, which still closes your task if
+the card is checked off in Done before its next sync. Only the device that holds
+the claim can release it; another device's `release` is refused and changes nothing.
 
 ## Steering from a chat client
 

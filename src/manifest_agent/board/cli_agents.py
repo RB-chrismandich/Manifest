@@ -21,7 +21,7 @@ from manifest_agent.board.hookio import (
     neutral_reply,
     unchecked_tool_reply,
 )
-from manifest_agent.board.ledger import Ledger, LedgerState, Written
+from manifest_agent.board.ledger import HANDOFF_PREFIX, Ledger, LedgerState, Written
 from manifest_agent.board.locking import LockBusy
 from manifest_agent.board.model import Step
 from manifest_agent.board.reports import locked
@@ -171,11 +171,25 @@ def release(item_id: str) -> None:
         remote.post_comment(client, layout, card.task_id, text)
         _reset_to_open(client, config, layout, card)
         with locked(Ledger(), config) as state:
-            state.written.pop(card.item_id, None)
             state.queue.pop(card.item_id, None)
+            _forget_or_keep_link(state, config, card)
     except (*_cli()._FAILURES, remote.RemoteScopeError) as error:
         raise click.ClickException(str(error)) from error
     click.echo(f"released {card.item_id}")
+
+
+def _forget_or_keep_link(state: LedgerState, config: BoardConfig, card) -> None:
+    """Stop syncing a released card here, but keep a handoff's link when the
+    card goes back to this device: it is still this device's to settle, and
+    without the link a card checked off in Done before the next sync would
+    hand the task back instead of closing it."""
+    back_here = (config.handoff.device or config.device) == config.device
+    old = state.written.get(card.item_id)
+    if not (card.item_id.startswith(HANDOFF_PREFIX) and back_here):
+        state.written.pop(card.item_id, None)
+        return
+    closing = old.closing if old and old.task_id == card.task_id else ""
+    state.written[card.item_id] = Written(card.task_id, at=time.time(), closing=closing)
 
 
 def _reset_to_open(client, config: BoardConfig, layout, card) -> None:
