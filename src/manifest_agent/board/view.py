@@ -180,7 +180,9 @@ def user_task_open(view: BoardView, card: Card) -> bool:
     """A handoff whose own task is still open: the handoff closes that first.
 
     A recurring task stays open after its occurrence is checked off, so once
-    the handoff has settled it (a ``handoff done`` note) it no longer counts.
+    the handoff has settled it it no longer counts: a ``handoff done`` note,
+    an occurrence that has moved on from the one the note names, and none of
+    the handoff's labels left. Until all three hold, a retry still has work.
     """
     kind, _, ref = card.source.partition(" ")
     if kind != "gtd" or not ref:
@@ -190,9 +192,15 @@ def user_task_open(view: BoardView, card: Card) -> bool:
         return False
     if not is_recurring(task):
         return True
-    return (
-        handoff_record(view.client, view.config, ref, known_authors(view))[0] != "done"
-    )
+    authors = known_authors(view)
+    record, added = handoff_record(view.client, view.config, ref, authors)
+    if record != "done":
+        return True
+    due = str((task.get("due") or {}).get("date") or "")
+    if handoff_done_due(view.client, view.config, ref, authors) == due:
+        return True  # the occurrence was not closed yet
+    ours = {*added, view.config.agent_label}
+    return bool(ours & set(task.get("labels") or []))
 
 
 def is_recurring(task: dict) -> bool:
@@ -228,6 +236,23 @@ def handoff_record(
             state = "open"
             labels = [] if added in {"", "none"} else added.split(", ")
     return state, labels
+
+
+def handoff_done_due(
+    client: TodoistClient, config: BoardConfig, task_id: str, authors: frozenset[str]
+) -> str | None:
+    """The due date named by the latest ``handoff done`` note, if any."""
+    prefix = f"{config.bot_marker} handoff done: "
+    found = client.list_objects("comments", {"task_id": task_id})
+    due = None
+    for _index, comment in sorted(
+        enumerate(remote.from_authors(found, authors)),
+        key=lambda pair: (str(pair[1].get("posted_at") or ""), pair[0]),
+    ):
+        content = str(comment.get("content") or "")
+        if content.startswith(prefix) and " due " in content:
+            due = content.partition(" due ")[2].partition(",")[0]
+    return due
 
 
 def allowed_authors(client: TodoistClient, config: BoardConfig) -> frozenset[str]:

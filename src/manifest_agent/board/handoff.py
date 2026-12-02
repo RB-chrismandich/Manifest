@@ -9,6 +9,7 @@ Putting the board's agent label on any task outside the board hands it over:
 * reconcile when the card reaches Done the task is checked off (a recurring
             task: its one occurrence, with a ``handoff done`` note, and the
             labels come off, so it is not closed again); when the card
+            is checked off while in Done, the same; when the card
             leaves the board before Done (cancelled or checked off), the task
             is handed back: the labels Manifest added, and the agent label,
             come off, and a ``[manifest] handoff returned`` comment closes the
@@ -31,7 +32,6 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from manifest_agent.board import remote
 from manifest_agent.board.config import BoardConfig
 from manifest_agent.board.ledger import LedgerState
 from manifest_agent.board.model import Step
@@ -43,6 +43,7 @@ from manifest_agent.board.view import (
     HANDOFF_ADDED as _ADDED,
 )
 from manifest_agent.board.view import (
+    handoff_done_due,
     handoff_record,
     is_recurring,
     known_authors,
@@ -194,6 +195,9 @@ class GtdHandoff:
             self._settle(card, ref, report)
         for task in self._unlinked(state):
             record, added = self._record(str(task["id"]))
+            if record in {"open", "done"} and _done_card_gone(self, state, task):
+                _finish(self, task, f"{ITEM_PREFIX}{task['id']}", report)
+                continue
             labels = set(task.get("labels") or [])
             if record == "open" or (record == "returned" and labels & set(added)):
                 self._hand_back(task, added, record == "open")
@@ -225,15 +229,8 @@ class GtdHandoff:
         if card.step == Step.DONE.value:
             live = self.engine._recheck(card.task_id)
             section = str((live or {}).get("section_id") or "")
-            if self.layout.step_of(section) is not Step.DONE:
-                return  # moved out of Done since the pass began
-            if is_recurring(task):
-                if not _close_occurrence(self, task, card):
-                    return
-            else:
-                self.client.set_task_completed(ref, True)
-            report.gtd_closed.append(card.item_id)
-            self.checkpoint()
+            if self.layout.step_of(section) is Step.DONE:  # not moved out since
+                _finish(self, task, card.item_id, report)
             return
         waiting = self.config.handoff.waiting_label
         labels = [str(label) for label in task.get("labels") or []]
@@ -268,7 +265,39 @@ def _handed_over(handoff: GtdHandoff, task: dict) -> bool:
     return handoff._record(str(task["id"]))[0] in {"open", "done"}
 
 
-def _close_occurrence(handoff: GtdHandoff, task: dict, card: Card) -> bool:
+def _done_card_gone(handoff: GtdHandoff, state: LedgerState, task: dict) -> bool:
+    """The task's card left the board by being checked off in Done.
+
+    The ledger names the card; the card itself, read now, must say it was
+    checked off while in a Done column. Anything else is a card removed
+    before Done, and the task is handed back.
+    """
+    link = state.written.get(f"{ITEM_PREFIX}{task['id']}")
+    if link is None:
+        return False
+    card = handoff.client.get_task(link.task_id)
+    if not card or card.get("is_deleted") or not card.get("checked"):
+        return False
+    board = handoff.layout.project_ids() | {handoff.layout.root_id}
+    section = str(card.get("section_id") or "")
+    return (
+        str(card.get("project_id")) in board
+        and handoff.layout.step_of(section) is Step.DONE
+    )
+
+
+def _finish(handoff: GtdHandoff, task: dict, item_id: str, report: SyncReport) -> None:
+    """Close the user's task (a recurring one: its one occurrence)."""
+    if is_recurring(task):
+        if not _close_occurrence(handoff, task, item_id):
+            return
+    else:
+        handoff.client.set_task_completed(str(task["id"]), True)
+    report.gtd_closed.append(item_id)
+    handoff.checkpoint()
+
+
+def _close_occurrence(handoff: GtdHandoff, task: dict, item_id: str) -> bool:
     """Check off a recurring task's one occurrence; True when this call did.
 
     Closing a recurring task schedules its next occurrence and leaves it
@@ -280,32 +309,18 @@ def _close_occurrence(handoff: GtdHandoff, task: dict, card: Card) -> bool:
     due = str((task.get("due") or {}).get("date") or "")
     record, added = handoff._record(ref)
     if record != "done":
-        body = f"{config.bot_marker} handoff done: {card.item_id} finished the "
+        body = f"{config.bot_marker} handoff done: {item_id} finished the "
         body += (
             f"occurrence due {due}, so it is checked off and the task is yours again."
         )
         handoff.client.create_object("comments", {"task_id": ref, "content": body})
-    closing = _done_due(handoff, ref) == due
+    authors = known_authors(handoff.engine)
+    closing = handoff_done_due(handoff.client, config, ref, authors) == due
     if closing:
         handoff.client.set_task_completed(ref, True)
     if closing or {*added, config.agent_label} & set(task.get("labels") or []):
         handoff._hand_back(task, added, note=False)
     return closing
-
-
-def _done_due(handoff: GtdHandoff, task_id: str) -> str | None:
-    """The due date named by the latest ``handoff done`` note, if any."""
-    prefix = f"{handoff.config.bot_marker} handoff done: "
-    found = handoff.client.list_objects("comments", {"task_id": task_id})
-    mine = remote.from_authors(found, known_authors(handoff.engine))
-    due = None
-    for _index, comment in sorted(
-        enumerate(mine), key=lambda pair: (str(pair[1].get("posted_at") or ""), pair[0])
-    ):
-        content = str(comment.get("content") or "")
-        if content.startswith(prefix) and " due " in content:
-            due = content.partition(" due ")[2].partition(",")[0]
-    return due
 
 
 def _fields(config: BoardConfig, task: dict, projects: dict[str, dict]) -> dict:

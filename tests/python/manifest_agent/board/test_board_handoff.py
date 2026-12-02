@@ -173,6 +173,61 @@ def test_a_recurring_task_is_closed_once_per_handoff(parts, fake, home):
     assert state.written[item_id].retired  # the Done card still archives
 
 
+def test_a_failed_occurrence_close_keeps_its_done_card_for_the_retry(
+    parts, fake, home, monkeypatch
+):
+    handoff, engine, state = parts
+    task = _gtd_task(fake, home)
+    task["due"] = {"date": "2026-12-04", "is_recurring": True}
+    _cycle(handoff, engine, state)
+    item_id = f"gtd-{task['id']}"
+    state.queue[item_id] = {"step": Step.DONE.value}
+    real = fake.set_task_completed
+
+    def flaky(task_id, completed):
+        if task_id == task["id"]:
+            raise RuntimeError("Todoist is unavailable")
+        real(task_id, completed)
+
+    monkeypatch.setattr(fake, "set_task_completed", flaky)
+    with pytest.raises(RuntimeError):
+        _cycle(handoff, engine, state)
+    monkeypatch.setattr(fake, "set_task_completed", real)
+
+    report = _cycle(handoff, engine, state, now=10.0**6)  # the card is old enough
+
+    assert report.gtd_closed == [item_id]
+    assert fake.calls.count(("complete", task["id"])) == 1
+    assert task["due"]["date"] == "2026-12-04+" and task["labels"] == ["next"]
+
+
+@pytest.mark.parametrize("recurring", [False, True])
+def test_a_done_card_checked_off_before_the_sync_closes_your_task(
+    parts, fake, home, layout, recurring
+):
+    handoff, engine, state = parts
+    task = _gtd_task(fake, home)
+    if recurring:
+        task["due"] = {"date": "2026-12-04", "is_recurring": True}
+    _cycle(handoff, engine, state)
+    item_id = f"gtd-{task['id']}"
+    card_id = state.written[item_id].task_id
+    fake.human_move(card_id, layout.section_id("family", Step.DONE))
+    fake.human_complete(card_id)
+
+    report = _cycle(handoff, engine, state)
+
+    assert report.gtd_closed == [item_id] and report.gtd_returned == []
+    assert fake.calls.count(("complete", task["id"])) == 1
+    if recurring:
+        assert task["due"]["date"] == "2026-12-04+" and task["labels"] == ["next"]
+    else:
+        assert task["checked"] is True
+    assert not any("returned" in c for c in _comments(fake, task["id"]))
+    again = _cycle(handoff, engine, state)
+    assert (again.gtd_closed, again.gtd_returned) == ([], [])
+
+
 def test_a_card_moved_out_of_done_mid_sync_leaves_your_task_open(
     fake, gtd_config, layout, home
 ):
