@@ -190,3 +190,16 @@ run_preflight() {
     run grep -c '^uv run --group benchmark ' "$CALL_LOG"
     assert_output "1"
 }
+
+@test "preflight treats newline- and tab-separated no-API flags like the Execution block" {
+    run_preflight ARGUMENTS=$'--suite academic\n--cli-only'
+    assert_success
+    assert_output --partial "ANTHROPIC_API_KEY: not needed"
+    run grep -c '^uv ' "$CALL_LOG"
+    assert_output "0"
+    run_preflight ARGUMENTS=$'--providers claude\t--report-only'
+    assert_success
+    assert_output --partial "SDK check: skipped"
+    run grep -c '^uv ' "$CALL_LOG"
+    assert_output "0"
+}

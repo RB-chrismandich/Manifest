@@ -34,13 +34,15 @@ if [ ! -d tests/token_benchmark ]; then
   exit 2
 fi
 
-# The API path runs unless $ARGUMENTS has --cli-only or --report-only (the
-# same rule the Execution block uses). Only the API path needs the API key,
-# uv or the SDKs, so neither mode below touches them.
-case " ${ARGUMENTS:-} " in
-  *" --cli-only "* | *" --report-only "*) API_PATH=0 ;;
-  *) API_PATH=1 ;;
-esac
+# The API path runs unless $ARGUMENTS has --cli-only or --report-only. This
+# is the Execution block's own test (grep anywhere in $ARGUMENTS), so newline-
+# or tab-separated flags pick the same path here as there. Only the API path
+# needs the API key, uv or the SDKs, so neither mode below touches them.
+if printf '%s\n' "${ARGUMENTS:-}" | grep -qE -- '--cli-only|--report-only'; then
+  API_PATH=0
+else
+  API_PATH=1
+fi
 
 # API key -- test for a non-empty value and never print it.
 if [ "$API_PATH" = 0 ]; then
