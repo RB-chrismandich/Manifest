@@ -7,7 +7,7 @@ read/write scope. Claude Code parents use only native Agent types actually
 discovered from installed plugins; do not infer aliases, model overrides, or OMP
 role mappings. This portable reference does not define a second orchestration
 implementation. The deployed host's shared dispatch contract is authoritative
-for child limits, the narrow delegate-runner exception, and `DEGRADED` behavior.
+for child limits and `DEGRADED` behavior.
 
 ## Wire-contract evidence in task briefs
 

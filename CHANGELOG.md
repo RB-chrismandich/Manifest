@@ -2,6 +2,105 @@
 
 ## Unreleased
 
+- Bump the eight domain bundles from 0.9.0 to 0.9.1 (patch: a skill script
+  changed), so the release workflow publishes the smoke agent's move to
+  browser-use 1.0 and the Click 8.5.1 minimum (#1113). 0.9.0 was published
+  before that change landed, and the workflow skips a version that is already
+  out. The ADHD addon stays at 0.2.8. `manifest board` (#1101) lives in the
+  `manifest-agent` package, not in a bundle, so this release does not carry it.
+- Add `manifest board`, a Todoist kanban view of agent work. Agents record
+  state with `manifest board report` (local ledger, no network);
+  `manifest board sync` mirrors items onto one
+  board project per workstream (Dev fleet, Admin assistant, Projects, Wishlist,
+  Research desk, Family and home, Maker builds, ReefBytes ops) under a single
+  `Agents` root, with four columns (Up next, Working, Needs you, Done), a
+  `blocked` label, and labels for device and harness. Setup saves one
+  "Agents: Needs you" filter across all boards, and Done cards are checked off
+  after 24 hours. Moves, completions, and comments (`/cancel`, `/archive`,
+  `/move-on`, `/review <harness>`, `/retry`, `/pause`, or free-text steering)
+  come back as directives agents read from `manifest board inbox`. Putting the
+  `agent` label on a task in your own projects hands it off: it gets a card,
+  your `waiting` label, and is checked off when the card reaches Done.
+  `manifest board scan` lets a daily agent suggest which of your own tasks it
+  could finish (a `could-agent` label and one comment; nothing is handed off
+  until you swap it for `agent`). Sync reads Todoist before writing, scopes
+  every write to the card's live project, and saves the ledger after each
+  remote write so a failed run never duplicates cards or strands a handoff.
+  Setup and sync have plan/dry-run modes; outside the board root only
+  handed-off and suggested tasks are read or changed. See `docs/BOARD.md`.
+  Agents connect through `manifest board hook <client> <event>` for Claude
+  Code, Codex, Gemini CLI and Antigravity (`hooks show` prints each config;
+  OMP gets an unverified extension template), with one session id per card,
+  directives routed to the owning session, redelivery, a spool for busy
+  ledgers, and logged acks. Comment commands count only from the token's owner
+  or `control.authorized_users`, and Manifest posts a receipt saying what will
+  happen. `schedule install --apply` adds a systemd or launchd sync job that
+  never overlaps; `claim`/`release`/`queue` let one device take a handoff.
+  `/review <harness>` is only queued for that harness; Manifest launches no
+  reviewer and does not read delegate job files.
+  Chat clients such as ChatGPT and Claude.ai steer through Todoist's own
+  connector by commenting on cards; Manifest hosts nothing. `manifest board
+  smoke --apply` runs a live check in a throwaway project and deletes it. See
+  `docs/BOARD_AGENTS.md` for the compatibility matrix. GTD handoff intake now
+  needs `handoff.device` set to the one device that takes new handoffs.
+  Todoist is the board's record: each card's description carries the whole
+  item in a footer, handoffs are recorded as comments on your task, and the
+  scan's history is kept on one "Manifest scan log" task. Each device keeps
+  only the hook queue, its inbox and acks, the last-write checkpoint and the
+  token, and rebuilds the rest from Todoist; an existing ledger migrates on
+  first read. This has run only against a fake Todoist client so far.
+
+- Bump the eight domain bundles from 0.8.0 to 0.9.0 (minor: skills were
+  removed), so the release workflow publishes the skill and `manifest-delegate`
+  retirements. The ADHD addon stays at 0.2.8.
+- Retire `manifest-delegate`. OMP's `task`/`hub` and Orca now cover running
+  other agent CLIs, background jobs and cross-vendor review, so the plugin, its
+  `/delegate` and `/delegate-setup` skills, the `delegate-runner` agent, its
+  Stop review gate and SessionStart/SessionEnd hooks, its tests, smoke
+  scenarios and spec 675 contracts are removed, along with the delegate-runner
+  exception in the shared dispatch contract. Jules support went with it:
+  `--enable-jules`/`--disable-jules` are now notice-only no-ops, a `jules:`
+  section in an existing `services.yml` is ignored, and `bootstrap/lib/jules.sh`
+  and `docs/JULES.md` are gone (the `jules` GitHub review bot and issue label
+  are unaffected). The env-check health report no longer runs the Stop-hook
+  smoke (`hooks` reports `not_applicable`); reinstalling health reporting
+  deletes the owned `hook_smoke*.py` copies and accepts receipts that still
+  carry `hook_hashes`. Existing installs keep the plugin until you remove it,
+  for example `claude plugin uninstall manifest-delegate@manifest`; leftover
+  `delegation.*` files in the Claude config directory are never treated as
+  orphans.
+
+- Retire three skills. `security-refute-findings` was a deprecated alias:
+  use `security-triage-findings`. `config-audit` is folded into
+  `deploy-reconcile`, which now carries its per-harness native comparison,
+  bundle-contract terms and missing-receipt `DEGRADED` rule. `token-benchmark`
+  moves to a repo-local maintainer skill in this checkout and is no
+  longer shipped in `manifest-workspace`. `/token-conserve` stays: Devin has no
+  other path to the token-economy guidance until its adapter can share
+  `global_rules.md`. The benchmark preflight now reports a missing
+  `ANTHROPIC_API_KEY` whenever the API path runs, and `--cli-only` and
+  `--report-only` no longer run the `uv` SDK probe, wherever they sit in the arguments
+  (including after a newline or tab).
+
+- Make harness removal complete and durable. Cursor now records ownership of
+  the canonical `manifest` marketplace and the `manifest-<name>` MCP entries it
+  creates, and `manifest uninstall --harness cursor` validates a
+  marketplace-only inventory (Cursor exposes no plugin inventory), removes both,
+  and drops the receipt entry. Existing installs whose verified Cursor receipt
+  has empty inventories become uninstallable after an explicit
+  `manifest reconcile --harness all --apply`, which adopts only selected
+  `manifest-<name>` entries exactly matching the catalog, after confirming the
+  canonical user-scope marketplace at the desired commit; custom and
+  unprefixed entries stay untouched. Bootstrap now honours disabled harnesses in
+  `services.yml`: native install skips them, their skills links and state
+  directories are no longer recreated (Manifest-owned links to the skills root
+  are removed), and receipt-wide update plus Codex bootstrap-sync are deferred
+  (recorded as `DEFERRED`, non-fatal) while a disabled harness is still
+  receipt-owned, with uninstall/re-enable instructions.
+
+- Deploy a dedicated Codex global `AGENTS.md` with a generated skill index
+  and workflow reminders. The repository's `AGENTS.md` is no longer a
+  deployment source or fallback.
 - Observer runtimes use one private XDG-state authority across receipt parents.
   Uninstall authenticates cleanup intent and durably retires the receipt before
   resumable deletion that rechecks signed inventory membership, bytes, modes,

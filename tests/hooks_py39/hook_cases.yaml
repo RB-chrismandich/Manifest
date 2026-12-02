@@ -49,8 +49,6 @@
     }
   },
   "plugin_cases": [
-    {"plugin": "manifest-delegate", "manifest": "hooks/hooks.json", "event": "SessionStart", "matcher": "", "script": "scripts/session_hook.py", "args": [], "payload": {"hook_event_name": "SessionStart", "session_id": "py39", "cwd": "/tmp"}, "stdout": "", "stderr": ""},
-    {"plugin": "manifest-delegate", "manifest": "hooks/hooks.json", "event": "SessionEnd", "matcher": "", "script": "scripts/session_hook.py", "args": [], "payload": {"hook_event_name": "SessionEnd", "session_id": "py39", "cwd": "/tmp"}, "stdout": "", "stderr": ""},
     {"plugin": "manifest-i-have-adhd", "manifest": "hooks/hooks.json", "event": "SessionStart", "matcher": "", "script": "hooks/always_on.py", "args": [], "payload": {"hook_event_name": "SessionStart", "session_id": "py39", "cwd": "/tmp", "source": "startup"}, "stdout": "Manifest ADHD guidance", "stderr": ""},
     {"plugin": "manifest-ops", "manifest": "hooks/compose-commandments.json", "event": "PostToolUse", "matcher": "Write|Edit|MultiEdit", "script": "runtime/bin/compose_commandments_hook.py", "args": [], "payload": {"hook_event_name": "PostToolUse", "tool_name": "Write", "tool_input": {"file_path": "docker-compose.yml"}}, "stdout": "", "stderr": "DC-002"},
     {"plugin": "manifest-workspace", "manifest": "hooks/session-continuity.json", "event": "PreCompact", "matcher": "manual|auto", "script": "skills/session-checkpoint/scripts/session_continuity.py", "args": ["hook-event", "--harness", "claude"], "payload": {"hook_event_name": "PreCompact", "session_id": "py39", "trigger": "manual", "cwd": "/tmp"}, "stdout": "", "stderr": ""},

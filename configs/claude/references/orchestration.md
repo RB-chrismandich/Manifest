@@ -12,7 +12,7 @@
 3. OMP selects documented specialist roles; Claude uses only discovered agent
    types.
 4. Apply the [shared dispatch contract](sub-agent-dispatch.md) for child
-   limits, the delegate-runner exception, and unavailable-native behavior.
+   limits and unavailable-native behavior.
 5. The parent validates evidence, resolves disagreements, and aggregates the
    result; it does not treat textual overlap or vote percentages as consensus.
 

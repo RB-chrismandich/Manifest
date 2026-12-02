@@ -221,10 +221,13 @@ def test_unregistered_bundle_is_flagged_not_silently_skipped(tmp_path) -> None:
     )
 
 
-def test_declared_ungoverned_bundle_is_accepted(tmp_path) -> None:
+def test_declared_ungoverned_bundle_is_accepted(tmp_path, monkeypatch) -> None:
     """An exclusion recorded in UNGOVERNED_BUNDLES is declared, so it passes."""
     checker = _checker_module()
-    (tmp_path / "plugins" / "manifest-delegate").mkdir(parents=True)
+    monkeypatch.setitem(
+        checker.UNGOVERNED_BUNDLES, "manifest-example", "declared for this test"
+    )
+    (tmp_path / "plugins" / "manifest-example").mkdir(parents=True)
 
     report = checker.scan(tmp_path)
 

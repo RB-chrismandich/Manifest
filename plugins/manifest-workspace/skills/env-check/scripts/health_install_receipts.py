@@ -2,7 +2,7 @@
 """Payload manifests and installation-receipt validation for the installer.
 
 Owns the source-inventory contracts: which bundle files ship into the managed
-runtime, which hook sources are hashed, and whether a recorded receipt can be
+runtime and whether a recorded receipt can be
 trusted to describe an owned installation before it is replaced or removed.
 """
 
@@ -18,10 +18,7 @@ from health_install_files import (
     SESSION_TIMEOUT_SECONDS,
     InstallError,
     InstallPaths,
-    _digest,
-    _is_digest,
     _path_present,
-    _read_regular,
     _valid_row,
 )
 from health_install_scheduler import SYSTEMD_UNIT_NAME
@@ -146,10 +143,6 @@ RUNTIME_SOURCES = {
         "scripts",
         "mcp_health_runtime.py",
     ),
-    "hook_smoke.py": Path("configs", "claude", "scripts", "hook_smoke.py"),
-    "hook_smoke_support.py": Path(
-        "configs", "claude", "scripts", "hook_smoke_support.py"
-    ),
     "mcp_health.py": Path(
         "plugins",
         "manifest-workspace",
@@ -161,16 +154,6 @@ RUNTIME_SOURCES = {
 }
 OMP_EXTENSION_SOURCE = Path("configs", "omp", "extensions", "manifest-health.ts")
 CLAUDE_WRAPPER_SOURCE = Path("configs", "claude", "scripts", "mcp_health_check.sh")
-HOOK_HASH_SOURCES = {
-    "delegate.py": Path("plugins", "manifest-delegate", "scripts", "delegate.py"),
-    "hooks.json": Path("plugins", "manifest-delegate", "hooks", "hooks.json"),
-    "stop_gate_hook.py": Path(
-        "plugins", "manifest-delegate", "scripts", "stop_gate_hook.py"
-    ),
-    "stop_gate_hook.sh": Path(
-        "plugins", "manifest-delegate", "scripts", "stop_gate_hook.sh"
-    ),
-}
 
 
 def _validate_receipt(receipt: dict, paths: InstallPaths) -> None:
@@ -206,13 +189,8 @@ def _validate_receipt(receipt: dict, paths: InstallPaths) -> None:
         raise InstallError(
             "health installation manifest has an invalid Claude hook row"
         )
-    hashes = receipt.get("hook_hashes")
-    if (
-        not isinstance(hashes, dict)
-        or set(hashes) != set(HOOK_HASH_SOURCES)
-        or any(not _is_digest(value) for value in hashes.values())
-    ):
-        raise InstallError("health installation manifest has invalid hook hashes")
+    # Receipts written while manifest-delegate shipped carry a hook_hashes
+    # block for its Stop hook; it is ignored now that the plugin is retired.
 
 
 def _validate_receipt_scheduler(receipt: dict, paths: InstallPaths) -> None:
@@ -293,14 +271,11 @@ def _validate_receipt_files(files: object, runtime_root: Path) -> None:
         raise InstallError(
             "health installation manifest has an invalid runtime inventory"
         )
-    file_keys = set(files)
-    retired_keys = file_keys & RETIRED_RUNTIME_SOURCES
-    runtime_keys = file_keys - RETIRED_RUNTIME_SOURCES
+    # Retired rows may be present; any other key must be a current runtime source.
+    runtime_keys = set(files) - RETIRED_RUNTIME_SOURCES
     missing_runtime_keys = set(RUNTIME_SOURCES) - runtime_keys
-    valid_keys = (
-        retired_keys in (set(), RETIRED_RUNTIME_SOURCES)
-        and runtime_keys <= set(RUNTIME_SOURCES)
-        and missing_runtime_keys <= _SPLIT_RUNTIME_EXEMPT
+    valid_keys = runtime_keys <= set(RUNTIME_SOURCES) and (
+        missing_runtime_keys <= _SPLIT_RUNTIME_EXEMPT
     )
     if not valid_keys:
         raise InstallError(
@@ -321,10 +296,3 @@ def _validate_receipt_files(files: object, runtime_root: Path) -> None:
                 raise InstallError(
                     f"health installation manifest has an invalid runtime row for {name}"
                 )
-
-
-def _hook_hashes(source_root: Path) -> dict[str, str]:
-    return {
-        name: _digest(_read_regular(source_root / relative, f"hook source {name}"))
-        for name, relative in HOOK_HASH_SOURCES.items()
-    }

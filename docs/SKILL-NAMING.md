@@ -68,7 +68,6 @@ conformance test parses the fenced block.
 ai-hooks-integration
 automation-rework-breakeven
 code-to-design
-delegate
 design-md
 enhance-prompt
 extract-design-md
@@ -104,8 +103,7 @@ upload-to-stitch
 | `false-green-check-audit` | SkillClaw-evolved health-check audit; "false green" is the domain term being guarded against. |
 | `help` | Universal single-word entry point; ergonomics beat conformance. |
 | `i-have-adhd` | Adapted from `ayghri/i-have-adhd`; preserving the upstream user-facing name keeps attribution and migration behavior exact. |
-| `delegate` | spec 675 delegation surface; name is the user-facing verb. |
-| `refactor` | Router over the five `<lang>-refactor` engines; the bare verb is the user-facing entry point, as with `help` and `delegate`. |
+| `refactor` | Router over the five `<lang>-refactor` engines; the bare verb is the user-facing entry point, as with `help`. |
 | `pass-cli` | Named for the `pass-cli` binary it wraps; `token-*` here means LLM token economy, so a credential fetcher must not move there. |
 | `renovate-config` | Names the Renovate configuration surface directly, matching `renovate.json` and the approved user-facing invocation. Product-first naming with the artifact noun `config` is an explicit exception, not a new domain or action verb. |
 | `loop-scaffold`, `render-verify`, `review-round`, `screen-prompts` | Internal phase names of the `adversarial-design-loop` plugin (merged from #674). They are `<phase>-<noun>` within one closed loop, not catalog-wide verbs, and the plugin's own bodies, README and cross-references key on them. |

@@ -4,7 +4,7 @@
 
 **Created**: 2026-08-05
 
-**Status**: Draft
+**Status**: Retired 2026-12-01 (manifest-delegate removed; OMP and Orca cover this). Contracts deleted; kept as history.
 
 **Input**: User description: "Create a plugin that leverages https://github.com/openai/codex-plugin-cc/tree/main/plugins as a baseline. Generate a complete plugin doing the same with claude, codex, agy."
 

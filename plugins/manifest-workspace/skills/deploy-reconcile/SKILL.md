@@ -14,6 +14,12 @@ Without readable evidence the result is degraded/unverified, never converged. Th
 an ephemeral coordinator, or mutates an installed harness. It performs no network calls, installation,
 or authentication.
 
+Compare each selected harness against its own native plugin, hook, agent,
+rule, and guidance inventory; never inspect one harness's settings as a proxy
+for another. When summarizing a capability, use the bundle contract's terms:
+`native`, `generated`, `imported`, `degraded`, or `unsupported`. A missing or
+malformed receipt is `DEGRADED`, never clean.
+
 For OMP, run `scripts/plugin_reconcile.py --json --harness omp --inspect-omp`. The bundled producer uses Python
 3.11+ and `omp plugin list --json`, cross-checking local marketplace catalogs, installed registry, runtime lock,
 and package links. It requires no repository checkout, coordinator, package manager, or network. It only supports

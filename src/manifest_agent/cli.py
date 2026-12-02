@@ -11,6 +11,7 @@ from typing import Any
 
 import click
 
+from manifest_agent.board.cli import board
 from manifest_agent.checks.cli import check, check_aggregate
 from manifest_agent.checks.toolchain_cli import provision
 from manifest_agent.hooks.cli import hook
@@ -30,6 +31,7 @@ cli.add_command(check_aggregate)
 cli.add_command(provision)
 cli.add_command(hook)
 cli.add_command(branch_protection)
+cli.add_command(board)
 
 
 def _lifecycle_options(command: Callable[..., Any]) -> Callable[..., Any]:

@@ -4,4 +4,4 @@
 # docs/design/specs/2026-06-28-smoke-subsumes-browser-test-design.md).
 #
 # Requires an LLM credential at run time (OPENAI_API_KEY; model via SMOKE_AGENT_MODEL).
-browser-use>=0.13.0
+browser-use>=1.0

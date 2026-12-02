@@ -132,7 +132,6 @@ the portable `env-check-scripts` component is therefore declared degraded.
 | `manifest-security:skill:llm-audit-traversal` | contract skill | READY | READY | READY | READY | READY | UNVERIFIED(declared=native; OMP native qualification not recorded) |
 | `manifest-security:skill:mcp-audit` | contract skill | READY | READY | READY | READY | READY | UNVERIFIED(declared=native; OMP native qualification not recorded) |
 | `manifest-security:skill:security-harden-proxy` | contract skill | READY | READY | READY | READY | READY | UNVERIFIED(declared=native; OMP native qualification not recorded) |
-| `manifest-security:skill:security-refute-findings` | contract skill | READY | READY | READY | READY | READY | UNVERIFIED(declared=native; OMP native qualification not recorded) |
 | `manifest-security:skill:security-review-diff` | contract skill | READY | READY | READY | READY | READY | UNVERIFIED(declared=native; OMP native qualification not recorded) |
 | `manifest-security:skill:security-triage-findings` | contract skill | READY | READY | READY | READY | READY | UNVERIFIED(declared=native; OMP native qualification not recorded) |
 | `manifest-security:runtime:security-bin` | contract runtime | READY | READY | READY | READY | READY | UNVERIFIED(declared=native; OMP native qualification not recorded) |
@@ -162,7 +161,6 @@ the portable `env-check-scripts` component is therefore declared degraded.
 | `manifest-spec-planning:executable:shasum` | contract optional executable | N/A(contract optional; not selected) | N/A(contract optional; not selected) | N/A(contract optional; not selected) | N/A(contract optional; not selected) | N/A(contract optional; not selected) | UNVERIFIED(optional capability not selected; declared=native; OMP native qualification not recorded) |
 | `manifest-workspace:skill:ai-hooks-integration` | contract skill | READY | READY | READY | READY | READY | UNVERIFIED(declared=native; OMP native qualification not recorded) |
 | `manifest-workspace:skill:automation-rework-breakeven` | contract skill | READY | READY | READY | READY | READY | UNVERIFIED(declared=native; OMP native qualification not recorded) |
-| `manifest-workspace:skill:config-audit` | contract skill | READY | READY | READY | READY | READY | UNVERIFIED(declared=native; OMP native qualification not recorded) |
 | `manifest-workspace:skill:deploy-reconcile` | contract skill | READY | READY | READY | READY | READY | UNVERIFIED(declared=native; OMP native qualification not recorded) |
 | `manifest-workspace:skill:env-check` | contract skill | READY | READY | READY | READY | READY | UNVERIFIED(declared=native; OMP native qualification not recorded) |
 | `manifest-workspace:skill:help` | contract skill | READY | READY | READY | READY | READY | UNVERIFIED(declared=native; OMP native qualification not recorded) |
@@ -174,7 +172,6 @@ the portable `env-check-scripts` component is therefore declared degraded.
 | `manifest-workspace:skill:session-checkpoint` | contract skill | READY | READY | READY | READY | READY | UNVERIFIED(declared=native; OMP native qualification not recorded) |
 | `manifest-workspace:skill:skill-evolve` | contract skill | READY | READY | READY | READY | READY | UNVERIFIED(declared=native; OMP native qualification not recorded) |
 | `manifest-workspace:skill:test-isolate-ambient` | contract skill | READY | READY | READY | READY | READY | UNVERIFIED(declared=native; OMP native qualification not recorded) |
-| `manifest-workspace:skill:token-benchmark` | contract skill | READY | READY | READY | READY | READY | UNVERIFIED(declared=native; OMP native qualification not recorded) |
 | `manifest-workspace:skill:token-conserve` | contract skill | READY | READY | READY | READY | READY | UNVERIFIED(declared=native; OMP native qualification not recorded) |
 | `manifest-workspace:agent:compatibility-translator` | contract agent | READY | READY | READY | READY | READY | UNVERIFIED(declared=unsupported; reason=These bundle-local role prompts are not registered in an OMP-discoverable agent surface.; OMP native qualification not recorded) |
 | `manifest-workspace:agent:context-chronicler` | contract agent | READY | READY | READY | READY | READY | UNVERIFIED(declared=unsupported; reason=These bundle-local role prompts are not registered in an OMP-discoverable agent surface.; OMP native qualification not recorded) |

@@ -11,9 +11,9 @@ import the constant and cannot drift.
 
 Each inventory is parsed **structurally** rather than grepped for bundle names.
 A grep-based gate misfires on files that mention a bundle for some other reason
--- `test_bundle_link_references_real_repo.py` names `manifest-delegate` inside a
-single true-positive assertion and omits two domain bundles no assertion needed,
-which reads as drift and is not.
+-- `test_bundle_link_references_real_repo.py` names only the bundles its
+true-positive assertions need and omits the rest, which reads as drift and is
+not.
 """
 
 from __future__ import annotations

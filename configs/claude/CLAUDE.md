@@ -33,8 +33,8 @@ with `task`, selecting the narrowest suitable agent; the parent validates
 evidence and aggregates results. Claude Code parents use discovered native
 Agents and background collection. Preserve platform boundaries and do not
 guess Claude aliases. Read the
-[shared dispatch contract](references/sub-agent-dispatch.md) for child limits,
-the narrow delegate-runner exception, and `DEGRADED` behavior.
+[shared dispatch contract](references/sub-agent-dispatch.md) for child limits
+and `DEGRADED` behavior.
 
 ## Reference Index
 

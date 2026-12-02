@@ -60,9 +60,6 @@ manifest-forge          OK      manifest-workspace      OK
 manifest-ops            OK      stitch-design           OK
 ```
 
-Note what a pass does **not** mean. `token-benchmark` ships a body that invokes
-`tests/token_benchmark/harness.py`, a repo-root path absent from the installed
-bundle, and `manifest-workspace` still passes here — this gate proves the
-*install closure* is clean, not that every skill body's citations resolve. That
-is the bundle-local link checker's job, and it currently holds 8 baselined
-entries for that skill.
+Note what a pass does **not** mean: this gate proves the *install closure* is
+clean, not that every skill body's citations resolve. That is the bundle-local
+link checker's job.

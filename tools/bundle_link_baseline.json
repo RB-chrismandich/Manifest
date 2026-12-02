@@ -73,16 +73,6 @@
       "value": "tests/__init__.py"
     },
     {
-      "path": "plugins/manifest-delegate/skills/delegate/SKILL.md",
-      "kind": "cross-bundle-path",
-      "value": "configs/claude/references/harness-routing.md"
-    },
-    {
-      "path": "plugins/manifest-delegate/skills/delegate/references/prompting-devin.md",
-      "kind": "cross-bundle-path",
-      "value": "configs/claude/config/model_policy.yml"
-    },
-    {
       "path": "plugins/manifest-docs/skills/docs-all/SKILL.md",
       "kind": "cross-bundle-path",
       "value": "docs/COMMANDS.md"
@@ -181,46 +171,6 @@
       "path": "plugins/manifest-workspace/skills/prompt-optimize/SKILL.md",
       "kind": "cross-bundle-path",
       "value": "docs/CODING_STANDARDS.md"
-    },
-    {
-      "path": "plugins/manifest-workspace/skills/token-benchmark/SKILL.md",
-      "kind": "cross-bundle-path",
-      "value": "docs/TOKEN_BENCHMARK.md"
-    },
-    {
-      "path": "plugins/manifest-workspace/skills/token-benchmark/SKILL.md",
-      "kind": "cross-bundle-path",
-      "value": "docs/TOKEN_BENCHMARK.md"
-    },
-    {
-      "path": "plugins/manifest-workspace/skills/token-benchmark/SKILL.md",
-      "kind": "cross-bundle-path",
-      "value": "docs/TOKEN_BENCHMARK.md"
-    },
-    {
-      "path": "plugins/manifest-workspace/skills/token-benchmark/SKILL.md",
-      "kind": "cross-bundle-path",
-      "value": "docs/TOKEN_BENCHMARK.md"
-    },
-    {
-      "path": "plugins/manifest-workspace/skills/token-benchmark/SKILL.md",
-      "kind": "cross-bundle-path",
-      "value": "tests/token_benchmark/benchmarks.py"
-    },
-    {
-      "path": "plugins/manifest-workspace/skills/token-benchmark/SKILL.md",
-      "kind": "cross-bundle-path",
-      "value": "tests/token_benchmark/harness.py"
-    },
-    {
-      "path": "plugins/manifest-workspace/skills/token-benchmark/SKILL.md",
-      "kind": "cross-bundle-path",
-      "value": "tests/token_benchmark/harness.py"
-    },
-    {
-      "path": "plugins/manifest-workspace/skills/token-benchmark/SKILL.md",
-      "kind": "cross-bundle-path",
-      "value": "tests/token_benchmark/harness.py"
     }
   ]
 }

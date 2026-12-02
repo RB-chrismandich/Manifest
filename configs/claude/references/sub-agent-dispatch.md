@@ -22,17 +22,13 @@ On Claude Code, use only native Agent types actually discovered from installed
 plugins, including a plugin-qualified name when discovery reports one. Do not
 infer an alias, a model override, or an OMP role mapping.
 
-Ordinary children execute their assigned unit directly and never redispatch.
-The only exception is the discovered `delegate-runner` /
-`manifest-delegate:delegate-runner`: it forwards exactly one fully
-parent-composed `delegate.py` command and cannot plan, inspect the task,
-retry, poll, select a backend, or spawn native children. This does not permit
-other children to invoke provider CLIs.
+Children execute their assigned unit directly, never redispatch, and never
+invoke provider CLIs.
 
-If native dispatch is unavailable, perform ordinary units inline and report
-`DEGRADED`. Do not fall back implicitly to a provider CLI. When an external
-backend is explicitly requested, the parent may invoke the same dispatcher
-sequentially and report native fan-out as unavailable.
+If native dispatch is unavailable, perform units inline and report
+`DEGRADED`. Do not fall back implicitly to a provider CLI. When the user
+explicitly asks for an external CLI, the parent runs it itself, sequentially,
+and reports native fan-out as unavailable.
 
 ## Workload decomposition
 
