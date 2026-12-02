@@ -13,6 +13,12 @@ The result includes `status`, `drift[]`, `receipt`, `repair_required`, and
 `unverified[]`. Each drift item names the harness and missing, extra, stale,
 or disabled capability. Receipt-only agreement is never convergence.
 
+Compare each selected harness against its own native plugin, hook, agent,
+rule, and guidance inventory; never inspect one harness's settings as a proxy
+for another. When summarizing a capability, use the bundle contract's terms:
+`native`, `generated`, `imported`, `degraded`, or `unsupported`. A missing or
+malformed receipt is `DEGRADED`, never clean.
+
 For OMP, run `scripts/plugin_reconcile.py --json --harness omp --inspect-omp`.
 The bundled producer uses Python 3.11+ and `omp plugin list --json`, cross-checking
 local marketplace catalogs, installed registry, runtime lock, and package links.

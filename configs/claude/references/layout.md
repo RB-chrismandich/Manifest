@@ -30,8 +30,7 @@
 │   ├── plan-manage/SKILL.md
 │   ├── git-commit/SKILL.md
 │   ├── python-refactor/SKILL.md
-│   ├── shell-refactor/SKILL.md
-│   └── config-audit/SKILL.md
+│   └── shell-refactor/SKILL.md
 ├── prompts/
 │   ├── context_monitor.md
 │   ├── preflight_analysis.md

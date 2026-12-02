@@ -196,46 +196,6 @@
       "path": "plugins/manifest-workspace/skills/prompt-optimize/SKILL.md",
       "kind": "cross-bundle-path",
       "value": "docs/CODING_STANDARDS.md"
-    },
-    {
-      "path": "plugins/manifest-workspace/skills/token-benchmark/SKILL.md",
-      "kind": "cross-bundle-path",
-      "value": "docs/TOKEN_BENCHMARK.md"
-    },
-    {
-      "path": "plugins/manifest-workspace/skills/token-benchmark/SKILL.md",
-      "kind": "cross-bundle-path",
-      "value": "docs/TOKEN_BENCHMARK.md"
-    },
-    {
-      "path": "plugins/manifest-workspace/skills/token-benchmark/SKILL.md",
-      "kind": "cross-bundle-path",
-      "value": "docs/TOKEN_BENCHMARK.md"
-    },
-    {
-      "path": "plugins/manifest-workspace/skills/token-benchmark/SKILL.md",
-      "kind": "cross-bundle-path",
-      "value": "docs/TOKEN_BENCHMARK.md"
-    },
-    {
-      "path": "plugins/manifest-workspace/skills/token-benchmark/SKILL.md",
-      "kind": "cross-bundle-path",
-      "value": "tests/token_benchmark/benchmarks.py"
-    },
-    {
-      "path": "plugins/manifest-workspace/skills/token-benchmark/SKILL.md",
-      "kind": "cross-bundle-path",
-      "value": "tests/token_benchmark/harness.py"
-    },
-    {
-      "path": "plugins/manifest-workspace/skills/token-benchmark/SKILL.md",
-      "kind": "cross-bundle-path",
-      "value": "tests/token_benchmark/harness.py"
-    },
-    {
-      "path": "plugins/manifest-workspace/skills/token-benchmark/SKILL.md",
-      "kind": "cross-bundle-path",
-      "value": "tests/token_benchmark/harness.py"
     }
   ]
 }

@@ -6,8 +6,8 @@ change, then re-run the named skills' evals and compare Δ against the numbers b
 
 | Skill | Δ (full run) | Action |
 |---|---|---|
-| token-benchmark | +0.83 (01–02, runs 3) | Move out of the bundle |
-| token-conserve | −0.02 (all 6 cases, runs 3) | Slim + user-invoked |
+| token-benchmark | +0.83 (01–02, runs 3) | Done 2026-12-01: moved to `.claude/skills`, evals deleted |
+| token-conserve | −0.02 (all 6 cases, runs 3) | Superseded 2026-12-01: retired, evals deleted |
 | test-isolate-ambient | +0.03 | Rewrite as a concrete checklist |
 | memory-compress | −0.05 | Shrink to the non-obvious rules |
 
