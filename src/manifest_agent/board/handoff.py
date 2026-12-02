@@ -169,27 +169,31 @@ class GtdHandoff:
         for task in self._unlinked(state):
             if waiting and waiting in (task.get("labels") or []):
                 continue  # held by someone else, or a handoff to hand back
-            if self._record(str(task["id"]))[0] == "open":
+            noted = self._record(str(task["id"]))[0] == "open"
+            if noted and f"{ITEM_PREFIX}{task['id']}" in state.written:
                 continue  # its card closed; reconcile hands it back
-            candidates.append(task)
+            candidates.append((task, noted))  # noted: a sync stopped after the note
         if not candidates:
             return report
         if waiting:
             ensure_labels(self.client, self.layout, [waiting])
         projects = {str(row["id"]): row for row in self.client.list_objects("projects")}
-        for task in candidates:
+        for task, noted in candidates:
             item_id = f"{ITEM_PREFIX}{task['id']}"
             link = state.written.get(item_id)
             if link and not link.retired and not _tidy_settled(self, link.task_id):
                 continue
             if link is not None:
                 del state.written[item_id]  # a new handoff, not the closed card
-            # Queue the card before touching the task, so no failure can leave
-            # a labelled task with no card; reconcile finishes the labels.
+            # The note comes first: a card's footer is anyone's to write, so
+            # only your account's open note makes a task a handoff, and no
+            # card for it exists before that note. A sync that stops after the
+            # note queues the card next time; the labels come last.
+            added = [waiting] if waiting else []
+            if not noted:
+                self._note(str(task["id"]), on_board(item_id, task), added)
             state.queue[item_id] = _fields(self.config, task, projects)
             self.checkpoint()
-            added = [waiting] if waiting else []
-            self._note(str(task["id"]), on_board(item_id, task), added)
             self._label(task, added)
             report.handed_off.append(item_id)
         return report

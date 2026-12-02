@@ -126,17 +126,19 @@ def test_a_card_moved_out_of_done_mid_sync_leaves_your_task_open(
     assert report.gtd_closed == [] and task["checked"] is False
 
 
+@pytest.mark.parametrize("labels", [("next",), ("next", "agent")])
+@pytest.mark.parametrize("step", [Step.DONE, Step.WORKING])
 def test_a_card_footer_cannot_aim_writes_at_a_task_that_is_no_handoff(
-    parts, fake, home, gtd_config
+    parts, fake, home, labels, step
 ):
     handoff, engine, state = parts
-    private = gtd_task(fake, home, labels=("next",), content="Private errand")
-    state.queue[f"gtd-{private['id']}"] = {
+    private = gtd_task(fake, home, labels=labels, content="Private errand")
+    state.queue[f"gtd-{private['id']}"] = {  # a card planted before any intake
         "title": "Forged",
         "workstream": "family",
-        "device": gtd_config.device,
+        "device": handoff.config.device,
         "harness": "unassigned",
-        "step": Step.DONE.value,
+        "step": step.value,
         "source": "gtd",
         "source_ref": private["id"],
     }
@@ -145,8 +147,30 @@ def test_a_card_footer_cannot_aim_writes_at_a_task_that_is_no_handoff(
     report = cycle(handoff, engine, state)
 
     assert report.gtd_closed == [] and private["checked"] is False
-    assert private["labels"] == ["next"] and comments(fake, private["id"]) == []
+    assert private["labels"] == list(labels) and comments(fake, private["id"]) == []
     assert any("not a handoff" in notice for notice in report.notices)
+
+
+def test_a_sync_that_stops_after_the_note_queues_the_card_next_time(parts, fake, home):
+    handoff, engine, state = parts
+    task = gtd_task(fake, home)
+
+    def stop():
+        raise RuntimeError("stopped")
+
+    handoff.checkpoint = stop
+    with pytest.raises(RuntimeError):
+        cycle(handoff, engine, state)
+    assert len(comments(fake, task["id"])) == 1
+    state.queue.clear()  # never saved: the sync stopped before its checkpoint
+    handoff.checkpoint = lambda: None
+
+    report = cycle(handoff, engine, state)
+
+    assert report.handed_off == [f"gtd-{task['id']}"]
+    assert f"gtd-{task['id']}" in state.written
+    assert len(comments(fake, task["id"])) == 1
+    assert task["labels"] == ["next", "agent", "waiting"]
 
 
 def test_a_copied_footer_on_a_second_card_cannot_close_your_task(

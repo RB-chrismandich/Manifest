@@ -25,10 +25,10 @@ ITEM_PREFIX = "gtd-"
 def handed_over(handoff: GtdHandoff, task: dict) -> bool:
     """A card's ``source`` is a footer anyone on the board can edit, so its task
     is only written to while it is handed over now: outside the board, and
-    either its latest handoff note is open, or a recurring occurrence is still
-    being closed, or it carries the agent label with no handoff note yet
-    (intake's note is still to come). A task handed back, or whose occurrence
-    was settled, is no target, whatever older notes it carries."""
+    either its latest handoff note is open or a recurring occurrence is still
+    being closed. Intake writes that note before any card exists, so a task
+    with no note was never handed over, whatever card names it. A task handed
+    back, or whose occurrence was settled, is no target either."""
     board = handoff.layout.project_ids() | {handoff.layout.root_id}
     if str(task.get("project_id")) in board:
         return False
@@ -40,7 +40,7 @@ def handed_over(handoff: GtdHandoff, task: dict) -> bool:
         authors = known_authors(handoff.engine)
         due = str((task.get("due") or {}).get("date") or "")
         return handoff_done_due(handoff.client, handoff.config, ref, authors) == due
-    return record == "" and handoff.config.agent_label in (task.get("labels") or [])
+    return False
 
 
 def done_card_gone(handoff: GtdHandoff, state: LedgerState, task: dict) -> bool:

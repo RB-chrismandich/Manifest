@@ -182,9 +182,10 @@ decides what to do with it.
 Put the `agent` label on a task in any of your own projects to hand it to an
 agent. On the next sync Manifest:
 
-1. queues a card for it in **Up next** on the matching board, with the task's
+1. adds a `[manifest] handoff` comment to your task naming the labels it adds
+   (for a recurring task, also the occurrence's due date);
+2. queues a card for it in **Up next** on the matching board, with the task's
    description as the card summary;
-2. adds a `[manifest] handoff` comment to your task naming the labels it adds;
 3. adds your `waiting` label to the task, so it shows in your Waiting for list.
 
 When the card reaches **Done** (the agent reports done, or you drag it there),
@@ -209,8 +210,10 @@ over again, put the `agent` label back.
 
 Manifest only writes to a task of yours while it is handed over now: outside
 the board, with Manifest's latest handoff note still open (or a recurring
-occurrence still being closed), or labelled `agent` before that note is made.
-A task that was handed back, or whose occurrence was settled, is never a
+occurrence still being closed). The note is written before the card exists,
+so a card that names a task with no such note, such as one planted on the
+board before any handoff, is ignored and the sync reports it. A task that was
+handed back, or whose occurrence was settled, is never a
 target, whatever older notes it carries. A card's footer can be edited by
 anyone on the board, so Manifest also acts only on the one card for each task:
 the card its ledger links, or the only card naming that task. A copied footer
