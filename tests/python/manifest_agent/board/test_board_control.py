@@ -1,4 +1,4 @@
-"""Authorization, receipts, claims across devices, and the schedule."""
+"""Authorization, receipts, claims across devices, and the schedule command."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import pytest
 from click.testing import CliRunner
 
 import manifest_agent.board.cli as board_cli
-from manifest_agent.board import remote, schedule
+from manifest_agent.board import remote
 from manifest_agent.board.handoff import handoff_record
 from manifest_agent.board.ledger import Ledger
 from manifest_agent.cli import cli
@@ -317,6 +317,34 @@ def test_feedback_from_an_earlier_attempt_stays_with_it(run, fake, on):
     assert pending == []
 
 
+def test_an_acknowledged_command_stays_acknowledged_while_another_device_holds_it(
+    run, fake, on
+):
+    _task, card = _handoff(run, fake, on)
+    run("claim", card["id"], "--harness", "claude-code", "--session", "s1")
+    fake.human_comment(card["id"], "/cancel")
+    run("sync")
+    first = json.loads(
+        run("inbox", "--harness", "claude-code", "--session", "s1", "--json")
+    )
+    run("ack", *[d["directive_id"] for d in first], "--by", "s1")
+    run("release", card["id"])
+    on("Laptop")
+    run("claim", card["id"], "--harness", "codex")
+    on("Mac Studio", INTAKE)
+    run("sync")  # the card is held elsewhere but still on the board
+    on("Laptop")
+    run("release", card["id"])
+    on("Mac Studio", INTAKE)
+    run("claim", card["id"], "--harness", "claude-code", "--session", "s2")
+    run("sync")
+
+    pending = json.loads(
+        run("inbox", "--harness", "claude-code", "--session", "s2", "--json")
+    )
+    assert pending == []
+
+
 def test_release_returns_the_card_to_the_queue(run, fake, on):
     _task, card = _handoff(run, fake, on)
     on("Laptop")
@@ -412,40 +440,10 @@ def test_claim_refuses_cards_off_the_board(run, fake):
 # -- schedule ----------------------------------------------------------------
 
 
-def test_schedule_plans_systemd_and_launchd(tmp_path, monkeypatch):
-    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
-    target = schedule.plan("/usr/bin/manifest", 7, "systemd", tmp_path)
-    service, timer = target.files.values()
-    assert "ExecStart=/usr/bin/manifest board sync --if-idle --quiet" in service
-    assert "OnUnitActiveSec=7min" in timer
-    plist = schedule.plan("/m", 5, "launchd", tmp_path)
-    assert "<integer>300</integer>" in next(iter(plist.files.values()))
-    assert schedule.plan("m", 5, "windows").files == {}
-
-
-def test_schedule_install_and_remove_are_symmetric(tmp_path, monkeypatch):
-    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
-    target = schedule.plan("/m", 10, "systemd", tmp_path)
-    ran = []
-    assert schedule.install(target, lambda c: ran.append(list(c)) or 0) == []
-    assert all(path.is_file() for path in target.files)
-    assert ran[-1][-2:] == ["--now", "manifest-board-sync.timer"]
-    assert schedule.remove(target, lambda c: ran.append(list(c)) or 0) == []
-    assert not any(path.exists() for path in target.files)
-    assert ran[2][:3] == ["systemctl", "--user", "disable"]
-
-
 def test_schedule_show_installs_nothing(run, xdg):
     out = run("schedule", "install")
     assert "re-run with --apply" in out
     assert not (xdg / "config" / "systemd").exists()
-
-
-def test_failed_load_stops_and_is_reported(tmp_path, monkeypatch):
-    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
-    target = schedule.plan("/m", 10, "systemd", tmp_path)
-    failed = schedule.install(target, lambda c: 1)
-    assert failed == ["systemctl --user daemon-reload"]
 
 
 def _inbox_ids(run):

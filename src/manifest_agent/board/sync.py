@@ -280,15 +280,13 @@ class BoardSync(BoardView):
         for item_id, link in list(state.written.items()):
             if not link.retired and link.task_id not in tasks:
                 _pull_left(self, state, report, item_id, stamp)
-        live: set[str] = set()
         for card in self._cards():
             if not self._mine(state, card):
                 continue
             if _held(self, state, card):
                 continue
-            live.add(card.task_id)
             self._pull_card(state, card, stamp, report)
-        state.forget_acks(live, stamp)
+        state.forget_acks(set(tasks), stamp)  # any card still on the board
         self._reuse = frozenset({"push", "archive"})
         return report
 

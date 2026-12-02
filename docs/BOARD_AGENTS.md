@@ -138,8 +138,9 @@ manifest board ack comment:1234 --by "$SESSION"
   unknown, already handled and repeated ids count for nothing. When the ledger
   is busy it prints `queued ... for acknowledgement` instead, and nothing is
   confirmed until the next board command applies it. Acks are
-  kept while the card is on the board; once the card leaves, its comments can
-  no longer come back, so the acks are dropped.
+  kept while the card is on the board, even while another device holds it, so
+  a card released and claimed back does not bring old commands again; once the
+  card leaves, its comments can no longer come back, so the acks are dropped.
 - **Offline**: `report` and `ack` never touch the network. If the ledger is
   busy they go to a spool (`~/.local/state/manifest/board/spool/`), and the next
   writer applies the spool in order. Each applied entry is recorded in the
