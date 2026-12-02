@@ -169,6 +169,10 @@ class HarnessResult:
     declared_degradations: tuple[str, ...] = ()
     native_version: str | None = None
     native_inspection: NativeInspection | None = None
+    # Expected, contract-declared limitations of the harness (for example a check
+    # that runs only on demand because the harness has no save hook). They never
+    # lower the state; they are reported so nobody assumes the check is automatic.
+    limitations: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

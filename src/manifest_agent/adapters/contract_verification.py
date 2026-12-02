@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from manifest_agent.contracts import CompatibilityStatus, Component
 from manifest_agent.models import (
@@ -22,6 +22,12 @@ _COMPONENT_GROUPS = (
 )
 _MODE_STATES = frozenset({"native", "generated", "imported"})
 _DEGRADED_MODES = frozenset({"degraded"})
+# A component whose behaviour the harness offers only when invoked (an on-demand
+# skill) and never automatically (no save hook). That is an expected limitation of
+# the harness, not a broken install: it is reported as a limitation and does not
+# lower the harness state. The reason must say where enforcement lives instead.
+_ON_DEMAND_MODES = frozenset({"on_demand"})
+ON_DEMAND_CAPABILITY_STATUS = "on-demand"
 _STATE_PRIORITY = {
     ResultState.READY: 0,
     ResultState.DEGRADED: 1,
@@ -58,6 +64,7 @@ class _ContractVerification:
     warnings: list[str]
     declared_degradations: list[str]
     state: ResultState
+    limitations: list[str] = field(default_factory=list)
 
 
 def normalize_component_identity(bundle: str, kind: str, stable_id: str) -> str:
@@ -124,6 +131,11 @@ def combine_results(*results: HarnessResult) -> HarnessResult:
                 for diagnostic in result.declared_degradations
             )
         ),
+        limitations=tuple(
+            dict.fromkeys(
+                limitation for result in results for limitation in result.limitations
+            )
+        ),
         native_version=next(
             (
                 result.native_version
@@ -165,6 +177,7 @@ def _verify_contract(
         errors=tuple(result.errors),
         warnings=tuple(result.warnings),
         declared_degradations=tuple(result.declared_degradations),
+        limitations=tuple(result.limitations),
     )
 
 
@@ -188,6 +201,10 @@ def _verify_contract_identity(
         result.state = _higher_state(result.state, ResultState.DEGRADED)
         _append_once(result.errors, reason)
         _append_once(result.declared_degradations, reason)
+        return
+    if status.mode in _ON_DEMAND_MODES:
+        result.capabilities[identity] = ON_DEMAND_CAPABILITY_STATUS
+        _append_once(result.limitations, _compatibility_reason(status))
         return
     if status.mode not in _MODE_STATES:
         raise ValueError(f"unknown compatibility mode {status.mode!r} for {identity}")

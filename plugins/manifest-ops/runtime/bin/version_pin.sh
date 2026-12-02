@@ -288,17 +288,37 @@ report() {
 process_pip() {
     local marker="$1" hashpol="$2" changed=false
     local line trimmed name name_extras env_marker ver hash resolved fixed req
+    local i n logical cont_re='\\[[:space:]]*$'
+    local -a phys
     OUT_LINES=()
     CHANGED=false
     [[ ${#FILE_LINES[@]} -gt 0 ]] || return 0
-    for line in "${FILE_LINES[@]+"${FILE_LINES[@]}"}"; do
+    n=${#FILE_LINES[@]}
+    i=0
+    while ((i < n)); do
+        line="${FILE_LINES[$i]}"
+        i=$((i + 1))
+        phys=("$line")
         trimmed="${line#"${line%%[![:space:]]*}"}"
         if [[ -z "$trimmed" || "$trimmed" == \#* || "$trimmed" == -* ]]; then
             OUT_LINES+=("$line")
             continue
         fi
-        if [[ "$line" == *"$marker"* ]]; then
-            OUT_LINES+=("$line")
+        # pip-compile --generate-hashes writes one requirement over several
+        # physical lines joined by a trailing backslash (the hashes sit on the
+        # continuation lines). Judge the logical requirement, as pip does, and
+        # keep its physical lines together when copying it through.
+        logical="$line"
+        while [[ "$logical" =~ $cont_re ]] && ((i < n)); do
+            logical="${logical%\\*} ${FILE_LINES[$i]}"
+            phys+=("${FILE_LINES[$i]}")
+            i=$((i + 1))
+        done
+        if [[ ${#phys[@]} -gt 1 ]]; then
+            trimmed="$(printf '%s' "$logical" | sed -E 's/[[:space:]]+/ /g; s/^ //; s/ $//')"
+        fi
+        if [[ "$logical" == *"$marker"* ]]; then
+            OUT_LINES+=("${phys[@]}")
             N_BYPASSED=$((N_BYPASSED + 1))
             report bypassed "$trimmed"
             continue
@@ -307,17 +327,18 @@ process_pip() {
         name="$(printf '%s' "$trimmed" | sed -E 's/^([A-Za-z0-9._-]+).*/\1/')"
         # Name plus any extras, e.g. "requests[socks]" — preserved on rewrite.
         name_extras="$(printf '%s' "$trimmed" | sed -E 's/^([A-Za-z0-9._-]+(\[[^]]*\])?).*/\1/')"
-        # Environment marker (everything after a ';'), comment-stripped & trimmed.
+        # Environment marker (everything after a ';'), comment-stripped & trimmed,
+        # without any --hash options (a fixed line gets its own hash).
         env_marker=""
         case "$trimmed" in
             *\;*)
                 env_marker="${trimmed#*;}"
                 env_marker="${env_marker%%#*}"
-                env_marker="$(printf '%s' "$env_marker" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')"
+                env_marker="$(printf '%s' "$env_marker" | sed -E 's/[[:space:]]*--hash=[^[:space:]]+//g; s/^[[:space:]]+//; s/[[:space:]]+$//')"
                 ;;
         esac
         if [[ "$trimmed" == *"=="* && "$trimmed" == *"--hash="* ]]; then
-            OUT_LINES+=("$line")
+            OUT_LINES+=("${phys[@]}")
             N_COMPLIANT=$((N_COMPLIANT + 1))
             continue
         fi
@@ -327,7 +348,7 @@ process_pip() {
             ver="${resolved%%	*}"
             hash="${resolved#*	}"
             if [[ -z "$hash" ]] && hash_is_required "$hashpol"; then
-                OUT_LINES+=("$line")
+                OUT_LINES+=("${phys[@]}")
                 N_UNRESOLVED=$((N_UNRESOLVED + 1))
                 report unresolved "$name (no integrity hash; policy '$hashpol' requires one)"
                 continue
@@ -337,14 +358,14 @@ process_pip() {
             [[ -n "$hash" ]] && fixed="${fixed} --hash=sha256:${hash}"
             report violation "$trimmed -> $fixed"
             if $CHECK_ONLY; then
-                OUT_LINES+=("$line")
+                OUT_LINES+=("${phys[@]}")
             else
                 OUT_LINES+=("$fixed")
                 changed=true
                 N_FIXED=$((N_FIXED + 1))
             fi
         else
-            OUT_LINES+=("$line")
+            OUT_LINES+=("${phys[@]}")
             N_UNRESOLVED=$((N_UNRESOLVED + 1))
             report unresolved "$name (no version/tool)"
         fi

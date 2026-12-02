@@ -68,6 +68,7 @@ def _safe_result(result: HarnessResult) -> HarnessResult:
         errors=tuple(map(redact_text, result.errors)),
         warnings=tuple(map(redact_text, result.warnings)),
         declared_degradations=tuple(map(redact_text, result.declared_degradations)),
+        limitations=tuple(map(redact_text, result.limitations)),
         owned_entries=(),
         native_inspection=native,
     )
