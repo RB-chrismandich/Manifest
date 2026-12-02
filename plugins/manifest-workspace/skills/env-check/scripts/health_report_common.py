@@ -75,8 +75,6 @@ EXPECTED_RUNTIME_FILES = frozenset(
         "health_install_scheduler.py",
         "health_install_scheduler_systemd.py",
         "env_check.py",
-        "hook_smoke.py",
-        "hook_smoke_support.py",
     ]
 )
 VALID_MCP_STATUSES = frozenset({"healthy", "disabled", "degraded"})

@@ -40,8 +40,8 @@ supported interactive dispatch mechanism is OMP `task` and `hub`: for workload
 decomposition, submit ready independent units in one `task` call and use the
 documented OMP specialist roles. Children execute their unit directly and never
 redispatch. The parent validates evidence and aggregates results. If OMP is
-unavailable, work inline and report `DEGRADED`; do not infer Claude-native or
-delegate-runner capabilities for Antigravity.
+unavailable, work inline and report `DEGRADED`; do not infer Claude-native
+capabilities for Antigravity.
 
 ## Proactive Decision Framework
 
@@ -124,7 +124,7 @@ work; that workload fan-out is distinct from the independent-review gate above.
 | `/shell-refactor` | Bash/Shell script security and quality analysis | CONDITIONAL (risk-based) |
 | `/terraform-refactor` | Terraform IaC security and modularity analysis | CONDITIONAL (risk-based) |
 | `/project-scaffold` | Initialize new project with quality gates and Manifest integration | NO |
-| `/config-audit` | Detect cross-platform config drift | NO |
+| `/deploy-reconcile` | Compare install receipts with each harness's native inventory and report drift | NO |
 | `/ux-review` | UX/accessibility/performance audit | NO |
 | `/project-verify` | Run linters, tests, and security scans in parallel | CONDITIONAL |
 
@@ -139,7 +139,7 @@ Skills are invoked as slash commands in `agy`. Representative examples:
 /docs-improve-readme                   # docs (also /docs-generate-diagrams, /docs-improve)
 /issue-triage                  # Linear backlog audit (also /issue-prioritize)
 /plan-manage                   # plan lifecycle
-/env-check                  # env sanity (also /config-audit)
+/env-check                  # env sanity (also /deploy-reconcile)
 /session-checkpoint                    # high-context save (also /learning-capture)
 ```
 
@@ -191,6 +191,13 @@ or `.abandoned/` if superseded. Review existing plans before creating new ones;
 plans untouched 7+ days should be updated, completed, or abandoned. Use
 `/plan-manage` for orchestrated create/review/execute/archive/abandon.
 
+## Workflow Reminders
+
+Use these standing reminders rather than assuming an automatic hook:
+**before committing**, run `/project-verify` (or `/git-commit` if the
+commit-and-push workflow is requested); **after opening a PR**, use
+`/pr-monitor`; **when context is high**, use `/session-checkpoint`.
+
 ## Command Index
 
 <!-- BEGIN COMMAND INDEX (generate_commands_doc.py --inject-guides) -->
@@ -198,13 +205,13 @@ plans untouched 7+ days should be updated, completed, or abandoned. Use
 
 - **Git & PRs**: `/branch-clean` · `/git-commit` · `/git-find-artifact` · `/issue-dev-auto` · `/issue-sync-commit` · `/issue-sync-pr` · `/pr-address-comments` · `/pr-clean-base` · `/pr-merge-stacked` · `/pr-monitor` · `/pr-reset-reapply` · `/pr-review` · `/pr-triage-bots` · `/repo-clean`
 - **Documentation**: `/docs-all` · `/docs-generate-diagrams` · `/docs-improve` · `/docs-improve-readme`
-- **Security**: `/ci-audit-triggers` · `/ci-harden-workflow` · `/docker-audit-firewall` · `/llm-audit-traversal` · `/mcp-audit` · `/security-harden-proxy` · `/security-refute-findings` · `/security-review-diff` · `/security-triage-findings`
+- **Security**: `/ci-audit-triggers` · `/ci-harden-workflow` · `/docker-audit-firewall` · `/llm-audit-traversal` · `/mcp-audit` · `/security-harden-proxy` · `/security-review-diff` · `/security-triage-findings`
 - **Planning & Specs**: `/data-wire-field` · `/design-validate` · `/issue-prep-auto` · `/issue-prioritize` · `/issue-triage` · `/plan-manage` · `/premise-verify` · `/spec-audit-tasks` · `/spec-decide-tradeoffs` · `/spec-review`
 - **Skill Authoring**: `/ai-hooks-integration` · `/prompt-optimize` · `/skill-evolve`
 - **CI/CD, Testing & Quality**: `/a11y-audit` · `/ai-code-audit` · `/ci-diagnose-drift` · `/ci-reproduce-failure` · `/ci-setup` · `/data-validate-live` · `/go-refactor` · `/node-refactor` · `/performance-check` · `/project-verify` · `/python-refactor` · `/shell-refactor` · `/smoke-manage` · `/terraform-refactor` · `/test-pin-bug` · `/test-vary-fixtures` · `/ux-review`
-- **Infrastructure & Config**: `/api-optimize-bulk` · `/cache-warm-oob` · `/cli-audit-help` · `/config-audit` · `/config-debug-substitution` · `/config-validate-native` · `/data-design-ingestion` · `/deploy-diagnose-drift` · `/deploy-retire-component` · `/docker-compose-commandments` · `/docker-probe-internal` · `/llm-invoke-stdin` · `/pass-cli` · `/process-diagnose-stall` · `/project-scaffold` · `/renovate-config` · `/shell-audit-errexit` · `/shell-audit-pipefail` · `/version-pin`
-- **Meta & Orchestration**: `/antipattern-detect` · `/code-audit` · `/env-check` · `/help` · `/learning-capture` · `/memory-compress` · `/session-checkpoint` · `/token-benchmark` · `/token-conserve`
-- **Uncategorized**: `/automation-rework-breakeven` · `/code-audit-constitution` · `/code-to-design` · `/delegate` · `/delegate-setup` · `/deploy-reconcile` · `/design-loop` · `/design-md` · `/enhance-prompt` · `/extract-design-md` · `/extract-static-html` · `/false-green-check-audit` · `/generate-design` · `/i-have-adhd` · `/issue-manage` · `/lifecycle-run` · `/loop-scaffold` · `/manage-design-system` · `/pr-manage` · `/pr-smoke` · `/react-components` · `/react-native` · `/react-vite-dashboard` · `/refactor` · `/remotion` · `/render-verify` · `/review-round` · `/screen-prompts` · `/shadcn-ui` · `/shell-audit` · `/spec-amend` · `/spec-implement-loop` · `/stitch-loop` · `/taste-design` · `/test-isolate-ambient` · `/ui-delivery` · `/ui-verification` · `/upload-to-stitch`
+- **Infrastructure & Config**: `/api-optimize-bulk` · `/cache-warm-oob` · `/cli-audit-help` · `/config-debug-substitution` · `/config-validate-native` · `/data-design-ingestion` · `/deploy-diagnose-drift` · `/deploy-retire-component` · `/docker-compose-commandments` · `/docker-probe-internal` · `/llm-invoke-stdin` · `/pass-cli` · `/process-diagnose-stall` · `/project-scaffold` · `/renovate-config` · `/shell-audit-errexit` · `/shell-audit-pipefail` · `/version-pin`
+- **Meta & Orchestration**: `/antipattern-detect` · `/code-audit` · `/env-check` · `/help` · `/learning-capture` · `/memory-compress` · `/session-checkpoint` · `/token-conserve`
+- **Uncategorized**: `/automation-rework-breakeven` · `/code-audit-constitution` · `/code-to-design` · `/deploy-reconcile` · `/design-loop` · `/design-md` · `/enhance-prompt` · `/extract-design-md` · `/extract-static-html` · `/false-green-check-audit` · `/generate-design` · `/i-have-adhd` · `/issue-manage` · `/lifecycle-run` · `/loop-scaffold` · `/manage-design-system` · `/pr-manage` · `/pr-smoke` · `/react-components` · `/react-native` · `/react-vite-dashboard` · `/refactor` · `/remotion` · `/render-verify` · `/review-round` · `/screen-prompts` · `/shadcn-ui` · `/shell-audit` · `/spec-amend` · `/spec-implement-loop` · `/stitch-loop` · `/taste-design` · `/test-isolate-ambient` · `/ui-delivery` · `/ui-verification` · `/upload-to-stitch`
 
 Run `/help <query>` for descriptions and when-to-use.
 

@@ -11,6 +11,7 @@ from typing import Any
 
 import click
 
+from manifest_agent.board.cli import board
 from manifest_agent.checks.cli import check, check_aggregate
 from manifest_agent.checks.toolchain_cli import provision
 from manifest_agent.hooks.cli import hook
@@ -30,6 +31,7 @@ cli.add_command(check_aggregate)
 cli.add_command(provision)
 cli.add_command(hook)
 cli.add_command(branch_protection)
+cli.add_command(board)
 
 
 def _lifecycle_options(command: Callable[..., Any]) -> Callable[..., Any]:
@@ -144,10 +146,8 @@ def reconcile(context: click.Context, apply: bool, **options: Any) -> None:
 def update(context: click.Context, **options: Any) -> None:
     """Update every installed harness to the selected release.
 
-    A named alias for the repair path of `reconcile`, which already re-installs
-    each harness against the newly selected release and records that version in
-    the receipt. The capability existed but nothing was called "update", so the
-    only way to upgrade was a flag on a command named for drift inspection.
+    Uses reconcile's apply path to converge each harness, without adopting
+    legacy ownership. Use `manifest reconcile --apply` for ownership repair.
 
     Harness-native auto-update stays off deliberately: six harnesses polling
     their own sources independently would land on different releases, which is
@@ -155,7 +155,11 @@ def update(context: click.Context, **options: Any) -> None:
     coordinator-driven pass keeps every harness on a single pinned release.
     """
     service = _service(**options)
-    _emit(context, service.reconcile(apply=True), options["as_json"])
+    _emit(
+        context,
+        service.reconcile(apply=True, adopt_legacy_ownership=False),
+        options["as_json"],
+    )
 
 
 @cli.command()

@@ -5,7 +5,7 @@ description: Use when deciding whether a more-thorough-but-costlier automation o
 # Break-Even Analysis for a More-Correct, Costlier Automation
 
 When a v2 of a skill/automation is more correct but spends more tokens per run, "is it worth it?" is a measurable
-question, not a vibe. Distinct from `/manifest-workspace:token-benchmark` (config-deployment overhead) and
+question, not a vibe. Distinct from the repo-local `token-benchmark` skill (config-deployment overhead) and
 `skill-creator` benchmarking (raw pass/time/tokens): this models the *correctness-for-tokens trade* with an
 empirically measured rework cost.
 

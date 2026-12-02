@@ -33,7 +33,7 @@ Claude Code uses its discovered native Agent/background collection. Preserve
 OMP specialist selection and use only actually discovered Claude agent types.
 The parent validates evidence and aggregates results. The authoritative
 [shared dispatch contract](references/sub-agent-dispatch.md) defines child
-limits, the narrow delegate-runner exception, and `DEGRADED` behavior.
+limits and `DEGRADED` behavior.
 
 ## Reference Index
 

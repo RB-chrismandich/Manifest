@@ -52,6 +52,56 @@ run_in_harness() {
     "
 }
 
+run_state_setup() {
+    run_in_harness '
+        MANIFEST_STATE_DIR="$HOME/.manifest"
+        MANIFEST_OUTPUT_DIR="$MANIFEST_STATE_DIR/orchestration/outputs"
+        MANIFEST_TMP_DIR="$MANIFEST_STATE_DIR/tmp"
+        '"$1"'
+        setup_manifest_state_dirs
+    '
+}
+
+@test "state setup creates shared and enabled harness directories but not disabled Cursor or Devin" {
+    run run_state_setup 'ENABLE_CLAUDE=true ENABLE_CODEX=true ENABLE_ANTIGRAVITY=true ENABLE_CURSOR=false ENABLE_DEVIN=false'
+
+    assert_success
+    local root="$FAKE_HOME/.manifest"
+    [ -d "$root/orchestration/outputs" ]
+    [ -d "$root/tmp" ]
+    [ -d "$root/claude/outputs" ]
+    [ -d "$root/codex/sessions" ]
+    [ -d "$root/antigravity/tmp" ]
+    [ ! -e "$root/cursor" ]
+    [ ! -e "$root/devin" ]
+}
+
+@test "state setup leaves existing disabled harness directories untouched" {
+    local prior="$FAKE_HOME/.manifest/devin"
+    mkdir -p -m 755 "$prior"
+    printf 'preserve\n' > "$prior/history"
+
+    run run_state_setup 'ENABLE_DEVIN=false'
+
+    assert_success
+    assert_equal "$(cat "$prior/history")" "preserve"
+    assert_equal "$(LC_ALL=C ls -ld "$prior" | cut -c1-10)" "drwxr-xr-x"
+    [ ! -e "$prior/outputs" ]
+    [ ! -e "$prior/tmp" ]
+}
+
+@test "state setup still creates all harness directories when all are enabled" {
+    run run_state_setup 'ENABLE_CLAUDE=true ENABLE_CODEX=true ENABLE_ANTIGRAVITY=true ENABLE_CURSOR=true ENABLE_DEVIN=true'
+
+    assert_success
+    local root="$FAKE_HOME/.manifest" harness
+    for harness in claude codex cursor antigravity devin; do
+        [ -d "$root/$harness/outputs" ] || return 1
+        [ -d "$root/$harness/tmp" ] || return 1
+    done
+    [ -d "$root/codex/sessions" ]
+}
+
 @test "check_claude_auth returns success without checking when ENABLE_CLAUDE is false" {
     run run_in_harness '
         ENABLE_CLAUDE=false

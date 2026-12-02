@@ -195,9 +195,7 @@ def _receipt(
         entries = (OwnedEntry("marketplace", "manifest", "receipt"),)
         if harness == "codex":
             entries = _catalog_owned_entries(desired, environment)
-    elif harness == "cursor":
-        entries = (OwnedEntry("marketplace", desired.repository_url, "manifest"),)
-    elif harness == "devin" and installed_result is not None:
+    elif harness in {"cursor", "devin"} and installed_result is not None:
         entries = installed_result.owned_entries
     else:
         entries = ()
@@ -232,6 +230,8 @@ def _prepare_devin_guidance(
 
 
 def _expected_plugin_ids(harness: str, desired: DesiredState) -> tuple[str, ...]:
+    if harness == "cursor":
+        return ()
     bundle_names = _bundle_names(desired)
     if harness in {"claude", "codex"}:
         return tuple(f"{name}@manifest" for name in bundle_names)

@@ -40,29 +40,6 @@ def test_real_repo_keeps_retired_command_policy_links_out_of_updated_skills() ->
     ) in found
 
 
-def test_real_repo_catches_manifest_delegate_harness_routing_true_positive() -> None:
-    found = real_repo_violation_tuples()
-    assert (
-        "plugins/manifest-delegate/skills/delegate/SKILL.md",
-        "cross-bundle-path",
-        "configs/claude/references/harness-routing.md",
-    ) in found
-
-
-def test_real_repo_catches_token_benchmark_true_positives() -> None:
-    found = real_repo_violation_tuples()
-    assert (
-        "plugins/manifest-workspace/skills/token-benchmark/SKILL.md",
-        "cross-bundle-path",
-        "tests/token_benchmark/harness.py",
-    ) in found
-    assert (
-        "plugins/manifest-workspace/skills/token-benchmark/SKILL.md",
-        "cross-bundle-path",
-        "docs/TOKEN_BENCHMARK.md",
-    ) in found
-
-
 def test_real_repo_does_not_flag_the_documented_non_defects() -> None:
     found = real_repo_violation_tuples()
     flagged_paths = {path for path, _kind, _value in found}
@@ -98,7 +75,6 @@ def test_real_repo_accepts_pr883_skill_local_dispatch_links() -> None:
         "plugins/manifest-code-quality/skills/refactor/SKILL.md",
         "plugins/manifest-security/skills/code-audit/SKILL.md",
         "plugins/manifest-security/skills/ci-audit-triggers/SKILL.md",
-        "plugins/manifest-security/skills/security-refute-findings/SKILL.md",
         "plugins/manifest-security/skills/security-triage-findings/SKILL.md",
     }
 

@@ -29,7 +29,6 @@ from manifest_agent.models import (
     HarnessReceipt,
     MarketplaceSource,
     MarketplaceSourceKind,
-    OwnedEntry,
     ResultState,
 )
 
@@ -312,6 +311,7 @@ def test_cursor_preserves_matching_preexisting_manifest_entry(tmp_path: Path) ->
 
     assert result.state is ResultState.READY
     assert result.capabilities["mcp:context7"] == "verified"
+    assert result.owned_entries == ()
 
 
 def test_cursor_conflicting_manifest_entry_is_not_overwritten(tmp_path: Path) -> None:
@@ -399,11 +399,8 @@ def test_normal_cursor_lifecycle_applies_and_removes_owned_mcp(tmp_path: Path) -
         "cursor",
         "1",
         "1",
-        DOMAIN_BUNDLES,
-        (
-            *installed.owned_entries,
-            OwnedEntry("marketplace", desired.repository_url, "manifest", None, None),
-        ),
+        installed.installed_plugin_ids,
+        installed.owned_entries,
         installed.capabilities,
         True,
     )
@@ -412,7 +409,8 @@ def test_normal_cursor_lifecycle_applies_and_removes_owned_mcp(tmp_path: Path) -
     assert json.loads(path.read_text(encoding="utf-8"))["mcpServers"] == {}
     assert installed.capabilities["mcp:context7"] == "installed-by-manifest"
     assert [(entry.kind, entry.identifier) for entry in installed.owned_entries] == [
-        ("mcp", "context7")
+        ("marketplace", desired.repository_url),
+        ("mcp", "context7"),
     ]
     assert removed.state is ResultState.READY
     assert runner.calls[-1] == (

@@ -59,6 +59,19 @@ command_exists() {
     command -v "$1" &> /dev/null
 }
 
+# Service toggles loaded by bootstrap; OMP has no bootstrap toggle.
+bootstrap_harness_enabled() {
+    case "$1" in
+        claude) [[ "${ENABLE_CLAUDE:-true}" == true ]] ;;
+        codex) [[ "${ENABLE_CODEX:-true}" == true ]] ;;
+        cursor) [[ "${ENABLE_CURSOR:-true}" == true ]] ;;
+        antigravity) [[ "${ENABLE_ANTIGRAVITY:-true}" == true ]] ;;
+        devin) [[ "${ENABLE_DEVIN:-false}" == true ]] ;;
+        omp) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
 # Create/recreate a symlink at link_path pointing to target
 create_symlink() {
     local link_path="$1"

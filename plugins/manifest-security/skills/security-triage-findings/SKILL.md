@@ -1,6 +1,6 @@
 ---
 name: security-triage-findings
-description: Adversarially verify candidate security findings before reporting, refuting any where the attacker is the only victim or the diff does not introduce the sink. Canonical refutation-gate catalog, including removed/delegated-control reframing verified by traced call path; security-refute-findings is a deprecated forwarding alias.
+description: Adversarially verify candidate security findings before reporting, refuting any where the attacker is the only victim or the diff does not introduce the sink. Canonical refutation-gate catalog, including removed/delegated-control reframing verified by traced call path.
 ---
 # Adversarial Security Finding Triage
 

@@ -175,7 +175,7 @@ mode in the report; counts alone never escalate.
 | @issue-prioritize | Score and rank open issues by impact | CONDITIONAL |
 | @antipattern-detect | Detect codebase antipatterns and suggest fixes | NO |
 | @env-check | Verify CLI tools, auth, config, symlinks | NO |
-| @config-audit | Detect cross-platform config drift | NO |
+| @deploy-reconcile | Compare install receipts with each harness's native inventory and report drift | NO |
 | @learning-capture | Capture structured lessons learned | NO |
 | @checkpoint | Save context checkpoint | NO |
 | @code-audit | Auto-triggered code quality checks | AUTO |

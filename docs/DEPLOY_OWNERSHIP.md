@@ -105,7 +105,7 @@ and they are opposite problems:
 - **`UNOWNED`** — neither writes it. The area has silently stopped updating.
   Expected *only* during a migration hand-over window; a bug at any other time.
 
-`/env-check` and `/config-audit` both surface this.
+`/env-check` surfaces this.
 
 ### Detecting user edits to deployed files
 

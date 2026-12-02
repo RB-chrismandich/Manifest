@@ -34,7 +34,7 @@ are built from each skill's `SKILL.md` frontmatter, the authoritative source.
 | `/smoke-manage` | Catalog-driven smoke tests; UI steps run via browser-use `mode: agent` | NO |
 | `/session-checkpoint` | Create compact checkpoint summary when context is high | NO |
 | `/env-check` | Verify CLI tools, auth, config syntax, MCP, symlinks | NO |
-| `/config-audit` | Detect cross-platform config drift and broken symlinks | NO |
+| `/deploy-reconcile` | Compare install receipts with each harness's native inventory and report drift | NO |
 | `/version-pin` | Enforce specific, hashed version pins in dependency files (auto-fix on demand; warn-only save hook) | ALWAYS (Tier 1) |
 | `/pr-review` | Review all open PRs and recommend a disposition per PR (analysis-only) | NO |
 | `/pr-monitor` | Babysit a just-opened PR/MR: watch CI to green (fix failures), address Copilot findings and existing Jules feedback. Auto-triggers on `gh pr create`/`glab mr create` | NO |
@@ -53,7 +53,6 @@ are built from each skill's `SKILL.md` frontmatter, the authoritative source.
 | `/project-scaffold` | Initialize new projects with quality gates and Manifest integration | NO |
 | `/ux-review` | UX audit: accessibility, responsive design, performance budgets | NO |
 | `/project-verify` | Run linters, tests, and security scans in parallel | CONDITIONAL |
-| `/token-benchmark` | Measure Manifest context token overhead and quality delta across providers; regenerates `docs/TOKEN_BENCHMARK.md` | NO |
 
 **CLI tool** (installed to `~/.local/bin/`):
 
@@ -67,21 +66,22 @@ security-boundary behavior changes. File size, function/class counts,
 complexity metrics, and keyword matches alone are advisory review signals, not
 activation triggers.
 
-### `/token-conserve` migration status
+### Token-economy guidance
 
-Its behavior is now always-on baseline guidance rather than an opt-in command,
-delivered per harness: Claude and Codex load
-`plugins/manifest-workspace/guidance/token-economy.md` through the
-`workspace-token-economy-context` SessionStart hook (same registered surface
-`manifest-i-have-adhd` uses); Antigravity loads it through the
-guidance component's generated `contextFileName`; Cursor loads it from the
-bootstrap-deployed `configs/cursor/rules/orchestration.mdc` (Cursor's plugin
-adapter never activates plugin-bundled content on its own). Devin has no
-delivery path today — its single `global_rules.md` file is already owned by
-the `manifest-i-have-adhd` bundle, and sharing it needs an extension to the
-Devin adapter's owned-file ownership model. `/token-conserve` therefore
-remains available specifically to cover that Devin gap; retire it once the
-Devin adapter work ships.
+Token-economy behavior is always-on baseline guidance, delivered per harness:
+Claude and Codex load `plugins/manifest-workspace/guidance/token-economy.md`
+through the `workspace-token-economy-context` SessionStart hook (same
+registered surface `manifest-i-have-adhd` uses); Antigravity loads it through
+the guidance component's generated `contextFileName`; Cursor loads it from the
+bootstrap-deployed `configs/cursor/rules/orchestration.mdc`. Devin has no
+delivery path today: its single `global_rules.md` file is owned by the
+`manifest-i-have-adhd` bundle, and sharing it needs an extension to the Devin
+adapter's owned-file ownership model. `/token-conserve` therefore stays
+available specifically to cover that Devin gap; retire it once the Devin
+adapter work ships.
+
+`token-benchmark` is a repo-local maintainer skill in `.claude/skills`; it is
+not shipped in any bundle.
 
 ---
 

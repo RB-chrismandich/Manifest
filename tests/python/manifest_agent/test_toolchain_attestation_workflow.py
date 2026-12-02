@@ -55,6 +55,7 @@ def test_dispatch_attestation_preserves_only_machine_parseable_evidence() -> Non
     assert 'outcome.get("status") != "UNPINNED"' in job
     assert "expected_unpinned" in job
     assert "missing/extra/duplicate attestation outcomes" in job
+    assert "for bundle, outcome in sorted(by_bundle.items()):" in job
     assert '"head_sha": os.environ["GITHUB_SHA"]' in job
     assert '"lock_sha256": hashlib.sha256(lock_path.read_bytes()).hexdigest()' in job
     assert '"workflow_run_attempt": os.environ["GITHUB_RUN_ATTEMPT"]' in job
@@ -76,7 +77,7 @@ def test_dispatch_attestation_covers_every_pinned_linux_platform() -> None:
     )
     assert re.search(
         r"- platform: linux-x64\n\s+label: Linux x64\n"
-        r"\s+runner: '\"ubuntu-latest\"'",
+        r"\s+runner: '\"ubuntu-24.04\"'",
         job,
     )
     assert "name: ${{ matrix.platform }}-toolchain-attestations-" in job

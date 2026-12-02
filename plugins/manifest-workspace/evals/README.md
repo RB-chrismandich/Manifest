@@ -3,6 +3,8 @@
 One folder per skill (`evals/<skill>/<skill>-NN-slug/`), 5–6 cases each:
 ≥4 should-fire cases across distinct input shapes, ≥1 should-NOT-fire near-miss.
 Case names are the leaf directory names, so `--case '<skill>-*'` selects one skill.
+The config-audit, token-benchmark and token-conserve suites were removed on
+2026-12-01 with those skills; notes below that name them are historical.
 
 ## Run
 

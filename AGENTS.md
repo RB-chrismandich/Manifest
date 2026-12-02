@@ -1,3 +1,4 @@
+<!-- doc-type: reference -->
 # AGENTS.md
 
 > Repository context and guidance for AI coding agents (Cursor, Claude Code, Codex, Antigravity, etc.)
@@ -10,6 +11,7 @@
 
 This file provides guidance to AI coding agents when working with code in this repository.
 It follows the [AGENTS.md standard](https://agents.md/) for unified coding agent instructions.
+For global Codex instructions, see [the deployed guide](configs/codex/AGENTS.md).
 
 ## Risk-based review routing
 
@@ -39,11 +41,9 @@ Default MCP/tool routing — use the matching tool when the task domain matches
 **and that server is actually registered**. The list below is a domain map, not a
 promise of availability, so check your own tool list before routing to one.
 
-**Context7 is the only server registered by default**, on every platform that
-registers any (Claude via `mcp_user_servers.json`, Cursor via
-`configs/cursor/mcp.json`; Codex and
-Antigravity symlink the config and register nothing). One registry field —
-`shipped:` in `mcp_servers.yml` — decides this for all of them.
+**Context7 is the only Manifest default.** The `shipped:` field in
+`mcp_servers.yml` marks it as the default; sharing the catalog with a
+harness does not prove that the server is registered there.
 
 Everything else below is catalog-only: offered by `./bootstrap.sh --install-mcp`,
 absent until you ask for it, because each remote server costs an `npx mcp-remote`
@@ -90,7 +90,7 @@ configs/                             # Deployment source configs (deployed to ~/
 │   ├── prompts -> ../claude/prompts # Symlink to shared prompts
 │   └── .plans -> ../claude/.plans   # Symlink to shared plans
 ├── codex/                           # → ~/.codex/ (Codex CLI configuration)
-│   ├── AGENTS.md -> ../../AGENTS.md # Codex guide (repo-level instructions)
+│   ├── AGENTS.md                    # Global Codex guide (copied)
 │   ├── scripts -> ../claude/scripts # Symlink to shared scripts
 │   ├── config -> ../claude/config   # Symlink to shared configs
 │   ├── prompts -> ../claude/prompts # Symlink to shared prompts
@@ -178,9 +178,9 @@ cp -r configs/claude/* ~/.claude/
 cp -r configs/claude/.[!.]* ~/.claude/ 2>/dev/null || true
 chmod +x ~/.claude/scripts/*.sh
 
-# Other platforms (Cursor/Codex/Antigravity): copy the platform guide +
-# settings, then symlink scripts/config/prompts/.plans/skills from ~/.claude/.
-# See CLAUDE.md "Manual Deployment" for the full per-platform commands.
+# Other platforms: copy the platform guide and link its shared directories.
+# Codex copies configs/codex/AGENTS.md to ~/.codex/AGENTS.md.
+# See "Repository Structure" above for platform links.
 ```
 
 Required CLI tools (install those you want to use):
@@ -196,7 +196,7 @@ Required CLI tools (install those you want to use):
 | `configs/claude/CLAUDE.md` | Main orchestration guide for Claude Code |
 | `configs/cursor/rules/orchestration.mdc` | Main orchestration guide for Cursor (always-on rule) |
 | `configs/antigravity/GEMINI.md` | Main orchestration guide for Antigravity (deployed to `~/.gemini/GEMINI.md`) |
-| `configs/codex/AGENTS.md` | Main orchestration guide for Codex CLI |
+| `configs/codex/AGENTS.md` | Global Codex CLI guide (deployed to `~/.codex/AGENTS.md`) |
 | `configs/claude/scripts/manifest_cli/` | Manifest CLI (`manifest smoke`, `manifest skill-run`, `manifest doctor`) |
 | `configs/claude/config/command_config.yml` | Thresholds, tool policies, model selection, error recovery |
 | `configs/claude/config/validation_criteria.yml` | Tier 1 (critical) and Tier 2 (quality) validation rules |
@@ -227,7 +227,7 @@ Skills are invoked as slash commands (e.g., `/python-refactor src/`).
 | `/smoke-manage` | Catalog-driven smoke tests; UI steps run via browser-use `mode: agent` | NO |
 | `/session-checkpoint` | Create compact checkpoint summary when context is high | NO |
 | `/env-check` | Verify CLI tools, auth, config syntax, MCP, symlinks | NO |
-| `/config-audit` | Detect cross-platform config drift and broken symlinks | NO |
+| `/deploy-reconcile` | Compare install receipts with each harness's native inventory and report drift | NO |
 | `/version-pin` | Enforce specific, hashed version pins in dependency files (auto-fix on demand; warn-only save hook) | ALWAYS (Tier 1) |
 | `/pr-review` | Review all open PRs and recommend a disposition per PR (analysis-only) | NO |
 | `/branch-clean` | Prune merged/gone/stale branches safely (dry-run by default, local-only) | CONDITIONAL (--apply) |
@@ -258,11 +258,12 @@ The full rule set (one `.mdc` per skill, plus `orchestration` and
 
 ### Platform-Specific Notes
 
-Skills are shared across all platforms via symlinks from `configs/claude/skills/`:
+Skill delivery is harness-specific:
 
 - **Claude Code**: Skills loaded from `~/.claude/skills/`
 - **Cursor**: Rules auto-generated from skills into `~/.cursor/rules/` (`.mdc` files)
-- **Codex CLI**: Skills loaded from `~/.codex/skills/` (symlink to `~/.claude/skills/`)
+- **Codex CLI**: Native plugins, with a bootstrap link from `~/.codex/skills/`
+  to `~/.manifest/skills/` as the fallback until plugin coverage is verified
 - **Antigravity**: Skills loaded from `~/.antigravity/skills/` (symlink to `~/.claude/skills/`)
 - **Devin**: Skills are NOT copied or symlinked. The `devin` CLI reads
   `~/.claude/skills/` (and `~/.claude/CLAUDE.md`) directly, gated by
@@ -277,8 +278,7 @@ Use the current host's supported native mechanism: OMP parents use `task` and
 collection. Preserve OMP specialist selection and do not guess Claude aliases.
 The parent validates evidence and aggregates results. The authoritative shared
 contract is [`configs/claude/references/sub-agent-dispatch.md`](configs/claude/references/sub-agent-dispatch.md);
-it defines child limits, the narrow delegate-runner exception, and `DEGRADED`
-behavior.
+it defines child limits and `DEGRADED` behavior.
 
 ## Proactive Coding Guardrails (always on)
 
@@ -375,15 +375,6 @@ Lifecycle: `CREATE -> ACTIVE -> COMPLETED (.archive/) or ABANDONED (.abandoned/)
 - [docs/diagrams/README.md](docs/diagrams/README.md) - Visual system documentation
 - [configs/claude/.plans/README.md](configs/claude/.plans/README.md) - Plan management quick reference
 
-## Workflow Reminders (Codex / Antigravity standing-line fallback)
-
-Codex and Antigravity have no event-hook substrate, so the per-moment hints that
-Claude Code / Cursor deliver automatically are surfaced here as a single
-standing line instead (spec 362, FR-011 documented gap): **before a commit run
-`/project-verify`** (or `/git-commit` for the full pipeline); **after opening a PR run
-`/pr-monitor`**; **when context is high run `/session-checkpoint`**. Run
-`/help` for anything else.
-
 ## Command Index
 
 <!-- BEGIN COMMAND INDEX (generate_commands_doc.py --inject-guides) -->
@@ -391,13 +382,13 @@ standing line instead (spec 362, FR-011 documented gap): **before a commit run
 
 - **Git & PRs**: `/branch-clean` · `/git-commit` · `/git-find-artifact` · `/issue-dev-auto` · `/issue-sync-commit` · `/issue-sync-pr` · `/pr-address-comments` · `/pr-clean-base` · `/pr-merge-stacked` · `/pr-monitor` · `/pr-reset-reapply` · `/pr-review` · `/pr-triage-bots` · `/repo-clean`
 - **Documentation**: `/docs-all` · `/docs-generate-diagrams` · `/docs-improve` · `/docs-improve-readme`
-- **Security**: `/ci-audit-triggers` · `/ci-harden-workflow` · `/docker-audit-firewall` · `/llm-audit-traversal` · `/mcp-audit` · `/security-harden-proxy` · `/security-refute-findings` · `/security-review-diff` · `/security-triage-findings`
+- **Security**: `/ci-audit-triggers` · `/ci-harden-workflow` · `/docker-audit-firewall` · `/llm-audit-traversal` · `/mcp-audit` · `/security-harden-proxy` · `/security-review-diff` · `/security-triage-findings`
 - **Planning & Specs**: `/data-wire-field` · `/design-validate` · `/issue-prep-auto` · `/issue-prioritize` · `/issue-triage` · `/plan-manage` · `/premise-verify` · `/spec-audit-tasks` · `/spec-decide-tradeoffs` · `/spec-review`
 - **Skill Authoring**: `/ai-hooks-integration` · `/prompt-optimize` · `/skill-evolve`
 - **CI/CD, Testing & Quality**: `/a11y-audit` · `/ai-code-audit` · `/ci-diagnose-drift` · `/ci-reproduce-failure` · `/ci-setup` · `/data-validate-live` · `/go-refactor` · `/node-refactor` · `/performance-check` · `/project-verify` · `/python-refactor` · `/shell-refactor` · `/smoke-manage` · `/terraform-refactor` · `/test-pin-bug` · `/test-vary-fixtures` · `/ux-review`
-- **Infrastructure & Config**: `/api-optimize-bulk` · `/cache-warm-oob` · `/cli-audit-help` · `/config-audit` · `/config-debug-substitution` · `/config-validate-native` · `/data-design-ingestion` · `/deploy-diagnose-drift` · `/deploy-retire-component` · `/docker-compose-commandments` · `/docker-probe-internal` · `/llm-invoke-stdin` · `/pass-cli` · `/process-diagnose-stall` · `/project-scaffold` · `/renovate-config` · `/shell-audit-errexit` · `/shell-audit-pipefail` · `/version-pin`
-- **Meta & Orchestration**: `/antipattern-detect` · `/code-audit` · `/env-check` · `/help` · `/learning-capture` · `/memory-compress` · `/session-checkpoint` · `/token-benchmark` · `/token-conserve`
-- **Uncategorized**: `/automation-rework-breakeven` · `/code-audit-constitution` · `/code-to-design` · `/delegate` · `/delegate-setup` · `/deploy-reconcile` · `/design-loop` · `/design-md` · `/enhance-prompt` · `/extract-design-md` · `/extract-static-html` · `/false-green-check-audit` · `/generate-design` · `/i-have-adhd` · `/issue-manage` · `/lifecycle-run` · `/loop-scaffold` · `/manage-design-system` · `/pr-manage` · `/pr-smoke` · `/react-components` · `/react-native` · `/react-vite-dashboard` · `/refactor` · `/remotion` · `/render-verify` · `/review-round` · `/screen-prompts` · `/shadcn-ui` · `/shell-audit` · `/spec-amend` · `/spec-implement-loop` · `/stitch-loop` · `/taste-design` · `/test-isolate-ambient` · `/ui-delivery` · `/ui-verification` · `/upload-to-stitch`
+- **Infrastructure & Config**: `/api-optimize-bulk` · `/cache-warm-oob` · `/cli-audit-help` · `/config-debug-substitution` · `/config-validate-native` · `/data-design-ingestion` · `/deploy-diagnose-drift` · `/deploy-retire-component` · `/docker-compose-commandments` · `/docker-probe-internal` · `/llm-invoke-stdin` · `/pass-cli` · `/process-diagnose-stall` · `/project-scaffold` · `/renovate-config` · `/shell-audit-errexit` · `/shell-audit-pipefail` · `/version-pin`
+- **Meta & Orchestration**: `/antipattern-detect` · `/code-audit` · `/env-check` · `/help` · `/learning-capture` · `/memory-compress` · `/session-checkpoint` · `/token-conserve`
+- **Uncategorized**: `/automation-rework-breakeven` · `/code-audit-constitution` · `/code-to-design` · `/deploy-reconcile` · `/design-loop` · `/design-md` · `/enhance-prompt` · `/extract-design-md` · `/extract-static-html` · `/false-green-check-audit` · `/generate-design` · `/i-have-adhd` · `/issue-manage` · `/lifecycle-run` · `/loop-scaffold` · `/manage-design-system` · `/pr-manage` · `/pr-smoke` · `/react-components` · `/react-native` · `/react-vite-dashboard` · `/refactor` · `/remotion` · `/render-verify` · `/review-round` · `/screen-prompts` · `/shadcn-ui` · `/shell-audit` · `/spec-amend` · `/spec-implement-loop` · `/stitch-loop` · `/taste-design` · `/test-isolate-ambient` · `/ui-delivery` · `/ui-verification` · `/upload-to-stitch`
 
 Run `/help <query>` for descriptions and when-to-use.
 

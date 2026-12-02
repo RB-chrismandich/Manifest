@@ -196,8 +196,6 @@ def _runtime_file_rows(runtime_root: Path) -> dict[str, dict[str, str]]:
         "health_install_scheduler.py",
         "health_install_scheduler_systemd.py",
         "env_check.py",
-        "hook_smoke.py",
-        "hook_smoke_support.py",
     ):
         path = runtime_root / name
         path.write_text(f"# {name}\n", encoding="utf-8")
@@ -235,10 +233,6 @@ def _write_health_installation(
                 "files": _runtime_file_rows(runtime_root),
                 "omp_extension": file_row(extension),
                 "claude_wrapper": file_row(wrapper),
-                "hook_hashes": {
-                    "hooks.json": "a" * 64,
-                    "stop_gate_hook.sh": "b" * 64,
-                },
             }
         ),
         encoding="utf-8",
@@ -302,25 +296,6 @@ class HealthyReportRunner:
             ),
         )
 
-    def _hook_smoke_result(self):
-        return self.module.CommandResult(
-            "complete",
-            0,
-            json.dumps(
-                {
-                    "schema_version": 1,
-                    "observed_at": REPORT_TIME,
-                    "status": "ok",
-                    "hashes": {
-                        "hooks.json": "a" * 64,
-                        "stop_gate_hook.sh": "b" * 64,
-                    },
-                    "checks": [],
-                    "findings": [],
-                }
-            ),
-        )
-
     def __call__(
         self,
         argv: list[Any],
@@ -336,8 +311,6 @@ class HealthyReportRunner:
             return self._reconcile_result()
         if Path(command[1]).name == "mcp_health.py":
             return self._mcp_result(command)
-        if Path(command[1]).name == "hook_smoke.py":
-            return self._hook_smoke_result()
         raise AssertionError(f"unexpected health command kind: {Path(command[0]).name}")
 
 
@@ -395,7 +368,7 @@ def write_valid_health_receipt(
             _owned_row,
             _paths,
         )
-        from health_install_receipts import HOOK_HASH_SOURCES, RUNTIME_SOURCES
+        from health_install_receipts import RUNTIME_SOURCES
     finally:
         sys.path.pop(0)
     paths = _paths(environment)
@@ -432,7 +405,6 @@ def write_valid_health_receipt(
                     "command": command,
                     "timeout": SESSION_TIMEOUT_SECONDS,
                 },
-                "hook_hashes": dict.fromkeys(HOOK_HASH_SOURCES, "a" * 64),
             }
         ),
         encoding="utf-8",
