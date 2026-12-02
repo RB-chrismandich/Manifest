@@ -173,6 +173,48 @@ def test_a_recurring_task_is_closed_once_per_handoff(parts, fake, home):
     assert state.written[item_id].retired  # the Done card still archives
 
 
+def test_a_card_moved_out_of_done_mid_sync_leaves_your_task_open(
+    fake, gtd_config, layout, home
+):
+    engine = BoardSync(fake, gtd_config, layout)
+    handoff = GtdHandoff(fake, gtd_config, layout, engine=engine)
+    state = LedgerState()
+    task = _gtd_task(fake, home)
+    _cycle(handoff, engine, state)
+    card_id = state.written[f"gtd-{task['id']}"].task_id
+    fake.human_move(card_id, layout.section_id("family", Step.DONE))
+    engine._snapshot = None
+    engine.pull(state)  # the shared snapshot now has the card in Done
+
+    fake.human_move(card_id, layout.section_id("family", Step.WORKING))
+    report = handoff.reconcile(state)
+
+    assert report.gtd_closed == [] and task["checked"] is False
+
+
+def test_a_card_footer_cannot_aim_writes_at_a_task_that_is_no_handoff(
+    parts, fake, home, gtd_config
+):
+    handoff, engine, state = parts
+    private = _gtd_task(fake, home, labels=("next",), content="Private errand")
+    state.queue["gtd-forged"] = {
+        "title": "Forged",
+        "workstream": "family",
+        "device": gtd_config.device,
+        "harness": "unassigned",
+        "step": Step.DONE.value,
+        "source": "gtd",
+        "source_ref": private["id"],
+    }
+    fake.calls.clear()
+
+    report = _cycle(handoff, engine, state)
+
+    assert report.gtd_closed == [] and private["checked"] is False
+    assert private["labels"] == ["next"] and _comments(fake, private["id"]) == []
+    assert any("not a handoff" in notice for notice in report.notices)
+
+
 def test_dragging_the_card_to_done_also_closes_it(parts, fake, home, layout):
     handoff, engine, state = parts
     task = _gtd_task(fake, home)

@@ -233,6 +233,18 @@ def test_a_command_after_a_claim_reaches_the_claiming_session(run, fake, on):
     assert [d["action"] for d in pending] == ["cancel"]
 
 
+def test_a_command_pulled_before_a_claim_goes_to_the_claimant(run, fake, on):
+    _task, card = _handoff(run, fake, on)
+    fake.human_comment(card["id"], "/cancel")
+    run("sync")  # the intake device pulls it while the card is unassigned
+    run("claim", card["id"], "--harness", "claude-code", "--session", "s1")
+    run("sync")
+    pending = json.loads(
+        run("inbox", "--harness", "claude-code", "--session", "s1", "--json")
+    )
+    assert [d["action"] for d in pending] == ["cancel"]
+
+
 def test_claimant_takes_the_card_and_the_intake_device_lets_go(run, fake, on):
     task, card = _handoff(run, fake, on)
     item_id = f"gtd-{task['id']}"

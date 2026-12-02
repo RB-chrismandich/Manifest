@@ -93,8 +93,17 @@ def hooks_show(client: str, manifest_bin: str | None) -> None:
 def _adopt_claim(
     state: LedgerState, config: BoardConfig, card, harness: str, session: str
 ) -> None:
-    """Take a claimed card on here; the next sync rewrites its footer."""
+    """Take a claimed card on here; the next sync rewrites its footer.
+
+    Feedback already pulled for the card was addressed to whoever held it
+    (often ``unassigned``); it goes to the claimant now.
+    """
     state.written[card.item_id] = Written(card.task_id, harness, session or None)
+    owner = {"harness": harness, "session": session or None}
+    state.inbox = [
+        replace(d, meta={**d.meta, **owner}) if d.item_id == card.item_id else d
+        for d in state.inbox
+    ]
     state.queue[card.item_id] = {
         **state.queue.get(card.item_id, {}),
         "workstream": card.workstream or config.default_workstream,

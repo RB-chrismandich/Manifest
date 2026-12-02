@@ -203,7 +203,13 @@ class GtdHandoff:
 
     def _settle(self, card: Card, ref: str, report: SyncReport) -> None:
         task = self.client.get_task(ref)
-        if task is None or task.get("checked") or task.get("is_deleted"):
+        gone = task is None or bool(task.get("is_deleted"))
+        if not gone and not _handed_over(self, task):
+            report.notices.append(
+                f"{card.item_id}: its source is not a handoff; ignored"
+            )
+            return
+        if gone or task.get("checked"):
             if card.step != Step.DONE.value:
                 self.engine.comment(
                     card.task_id,
@@ -217,6 +223,10 @@ class GtdHandoff:
                 self.checkpoint()
             return
         if card.step == Step.DONE.value:
+            live = self.engine._recheck(card.task_id)
+            section = str((live or {}).get("section_id") or "")
+            if self.layout.step_of(section) is not Step.DONE:
+                return  # moved out of Done since the pass began
             if is_recurring(task):
                 if not _close_occurrence(self, task, card):
                     return
@@ -244,6 +254,18 @@ class GtdHandoff:
         self.client.update_task(
             task_id, {"labels": [label for label in labels if label not in drop]}
         )
+
+
+def _handed_over(handoff: GtdHandoff, task: dict) -> bool:
+    """A card's ``source`` is a footer anyone on the board can edit, so its task
+    is only written to while it is a handoff: outside the board, and labelled
+    for an agent or carrying this account's own handoff note."""
+    board = handoff.layout.project_ids() | {handoff.layout.root_id}
+    if str(task.get("project_id")) in board:
+        return False
+    if handoff.config.agent_label in (task.get("labels") or []):
+        return True
+    return handoff._record(str(task["id"]))[0] in {"open", "done"}
 
 
 def _close_occurrence(handoff: GtdHandoff, task: dict, card: Card) -> bool:
