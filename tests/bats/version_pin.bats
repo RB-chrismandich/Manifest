@@ -75,6 +75,16 @@ teardown() {
     assert_output "good==1.0 --hash=sha256:zzz"
 }
 
+@test "pip: hashes on backslash-continuation lines count as compliant" {
+    printf 'requests==2.32.3 \\\n    --hash=sha256:aaa \\\n    --hash=sha256:bbb\n' > "$SANDBOX/requirements.txt"
+    cp "$SANDBOX/requirements.txt" "$SANDBOX/expected.txt"
+    run "$SCRIPT" "$SANDBOX/requirements.txt" --check
+    assert_success
+    assert_output --partial "1 compliant"
+    run cmp "$SANDBOX/requirements.txt" "$SANDBOX/expected.txt"
+    assert_success
+}
+
 @test "bypass marker preserves the line byte-for-byte" {
     printf 'legacy  # version-pin:ignore\n' > "$SANDBOX/requirements.txt"
     run "$SCRIPT" "$SANDBOX/requirements.txt"
