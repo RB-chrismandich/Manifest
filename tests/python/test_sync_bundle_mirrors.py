@@ -83,3 +83,33 @@ def test_sync_ignores_untracked_source(mirror_repo: Path) -> None:
 def test_real_repo_mirrors_are_in_sync(capsys) -> None:
     assert sbm.main(["--check"]) == 0
     assert "bundle mirrors in sync" in capsys.readouterr().out
+
+
+def _omit_board(mirror_repo: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    board = mirror_repo / "src/pkg/board"
+    board.mkdir()
+    (board / "cli.py").write_bytes(b"board = 1\n")
+    _git(mirror_repo, "add", "-A")
+    monkeypatch.setattr(sbm, "OMITTED", {"src/pkg": {"board": "not shipped"}})
+    return board
+
+
+def test_check_skips_omitted_source(
+    mirror_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _omit_board(mirror_repo, monkeypatch)
+    assert sbm.main(["--check"]) == 0
+
+
+def test_omitted_copy_in_mirror_is_extra_and_sync_removes_it(
+    mirror_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    _omit_board(mirror_repo, monkeypatch)
+    stray = mirror_repo / "bundle/pkg/board/cli.py"
+    stray.parent.mkdir()
+    stray.write_bytes(b"board = 1\n")
+    _git(mirror_repo, "add", "-A")
+    assert sbm.main(["--check"]) == 1
+    assert f"EXTRA {stray.relative_to(mirror_repo)}" in capsys.readouterr().out
+    assert sbm.main([]) == 0
+    assert not stray.exists()

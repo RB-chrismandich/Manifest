@@ -47,6 +47,16 @@ MIRRORS = (
     ),
 )
 
+# Source paths a mirror deliberately leaves out, keyed by source directory.
+# Each maps a relative file or directory to the reason it is not shipped.
+OMITTED: dict[str, dict[str, str]] = {
+    "src/manifest_agent": {
+        "board": "the Todoist board CLI is not part of the observer runtime",
+        "data/board.yml": "board configuration ships only with the board",
+        "data/board_scan.md": "board scan prompt ships only with the board",
+    },
+}
+
 
 class MirrorError(ValueError):
     """The mirror tree cannot be enumerated or written safely."""
@@ -71,12 +81,21 @@ def _git_files(prefix: Path) -> list[Path]:
     return sorted(files)
 
 
-def _pairs(source_dir: Path, mirror_dir: Path) -> dict[Path, Path]:
-    """Map each tracked source file to its expected mirror path."""
+def _is_omitted(relative: Path, omitted: dict[str, str]) -> bool:
+    return any(
+        relative == Path(rel) or Path(rel) in relative.parents for rel in omitted
+    )
+
+
+def _pairs(
+    source_dir: Path, mirror_dir: Path, omitted: dict[str, str] | None = None
+) -> dict[Path, Path]:
+    """Map each tracked, non-omitted source file to its expected mirror path."""
     if source_dir.is_dir():
         return {
             src: mirror_dir / src.relative_to(source_dir)
             for src in _git_files(source_dir)
+            if not _is_omitted(src.relative_to(source_dir), omitted or {})
         }
     return dict.fromkeys(_git_files(source_dir), mirror_dir)
 
@@ -116,9 +135,9 @@ def check() -> int:
         if not path.is_file() or path.read_bytes() != data:
             print(f"DRIFT {_describe(path)}")
             problems += 1
-    for source_dir, mirror_dir, excluded in MIRRORS:
-        source_dir, mirror_dir = ROOT / source_dir, ROOT / mirror_dir
-        pairs = _pairs(source_dir, mirror_dir)
+    for source_name, mirror_name, excluded in MIRRORS:
+        source_dir, mirror_dir = ROOT / source_name, ROOT / mirror_name
+        pairs = _pairs(source_dir, mirror_dir, OMITTED.get(source_name))
         excluded_paths = {Path(rel) for rel in excluded}
         expected_mirror_files = {
             dst
@@ -157,9 +176,9 @@ def sync() -> int:
         path.parent.mkdir(parents=True, exist_ok=True)
         if not path.exists() or path.read_bytes() != data:
             path.write_bytes(data)
-    for source_dir, mirror_dir, excluded in MIRRORS:
-        source_dir, mirror_dir = ROOT / source_dir, ROOT / mirror_dir
-        pairs = _pairs(source_dir, mirror_dir)
+    for source_name, mirror_name, excluded in MIRRORS:
+        source_dir, mirror_dir = ROOT / source_name, ROOT / mirror_name
+        pairs = _pairs(source_dir, mirror_dir, OMITTED.get(source_name))
         excluded_paths = {Path(rel) for rel in excluded}
         expected = {
             dst

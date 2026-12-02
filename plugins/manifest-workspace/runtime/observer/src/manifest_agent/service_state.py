@@ -121,6 +121,7 @@ def _serialize_harness(
         "version": result.native_version,
         "errors": list(result.errors),
         "warnings": list(result.warnings),
+        "limitations": list(result.limitations),
     }
     if result.native_inspection is not None:
         item["native_inspection"] = _serialize_native_inspection(

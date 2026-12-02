@@ -11,7 +11,6 @@ from typing import Any
 
 import click
 
-from manifest_agent.board.cli import board
 from manifest_agent.checks.cli import check, check_aggregate
 from manifest_agent.checks.toolchain_cli import provision
 from manifest_agent.hooks.cli import hook
@@ -19,6 +18,14 @@ from manifest_agent.models import ResultState
 from manifest_agent.protection_cli import branch_protection
 from manifest_agent.service import HARNESS_ORDER, ManifestService, ServiceReport
 from manifest_agent.skill_run import SkillRunExecutionError, execute_skill_command
+
+try:
+    from manifest_agent.board.cli import board
+except ModuleNotFoundError as err:
+    # The observer runtime bundle ships without the Todoist board package.
+    if err.name != "manifest_agent.board":
+        raise
+    board = None
 
 
 @click.group()
@@ -31,7 +38,8 @@ cli.add_command(check_aggregate)
 cli.add_command(provision)
 cli.add_command(hook)
 cli.add_command(branch_protection)
-cli.add_command(board)
+if board is not None:
+    cli.add_command(board)
 
 
 def _lifecycle_options(command: Callable[..., Any]) -> Callable[..., Any]:

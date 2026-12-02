@@ -115,17 +115,17 @@
     "line": 12,
     "value": "click",
     "source_line": "import click",
-    "source_sha256": "da83b15ff505dc7f8bc20e58e01bff6aeab2ceb63bd3dcbb66419aab68294783",
+    "source_sha256": "f3504574ebf44d886874f792394c5da82596ec2b8efab61647896cd8b72793a8",
     "line_sha256": "76f34aeab5435eb20dc16b24cdf2568c6d8583fe89c8c9abed52a8e078733aca",
     "classification": "exact audited observer import dependency"
   },
   {
     "kind": "forbidden-runtime-path",
     "path": "plugins/manifest-workspace/runtime/observer/src/manifest_agent/cli.py",
-    "line": 238,
+    "line": 250,
     "value": "configs/claude/config",
     "source_line": "                Path(__file__).parents[2] / \"configs/claude/config/model_policy.yml\"",
-    "source_sha256": "da83b15ff505dc7f8bc20e58e01bff6aeab2ceb63bd3dcbb66419aab68294783",
+    "source_sha256": "f3504574ebf44d886874f792394c5da82596ec2b8efab61647896cd8b72793a8",
     "line_sha256": "856a3453ea9c717d20038fc9271d744b29fe8c4e67c4f83beaeebfe53d5bdf99",
     "classification": "conditional skill-command management fallback"
   },
@@ -145,7 +145,7 @@
     "line": 15,
     "value": "yaml",
     "source_line": "import yaml",
-    "source_sha256": "aadcbdca8840ec6ec4531ecd527d53340f8de67b772c4f99353b0697047d79b1",
+    "source_sha256": "baefe4305d2995e8a1fcf79422b9d2dc921396910c4fd69c3b9fc795cb92edfd",
     "line_sha256": "1ba25a0ad00c4511b591046805e6342b82d740583998a6e7a79a83be33fa67bf",
     "classification": "exact audited observer import dependency"
   },
@@ -155,7 +155,7 @@
     "line": 16,
     "value": "jsonschema",
     "source_line": "from jsonschema import Draft202012Validator",
-    "source_sha256": "aadcbdca8840ec6ec4531ecd527d53340f8de67b772c4f99353b0697047d79b1",
+    "source_sha256": "baefe4305d2995e8a1fcf79422b9d2dc921396910c4fd69c3b9fc795cb92edfd",
     "line_sha256": "8818ae6d682987b481dcc93ad220d40fcd78818fced371e30fe1820e4b8b6384",
     "classification": "exact audited observer import dependency"
   },
@@ -329,7 +329,7 @@
     "line": 13,
     "value": "manifest_model_policy",
     "source_line": "    from manifest_model_policy import ModelFallbackMode, SkillModelPolicy",
-    "source_sha256": "3151f741712332ea94f71489dfb13dbd09bd13047280e977cb621fcf9d8afee5",
+    "source_sha256": "1dccab64a50dd19f054b31e7b3fc61e401bdc23857e54d25f7f9dfdbf58e69b6",
     "line_sha256": "5300b8ae1a5d43028777beba00d564ae2903fb8e180c72988e541ddc7e743e45",
     "classification": "exact audited observer import dependency"
   },
