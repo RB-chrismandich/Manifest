@@ -35,5 +35,5 @@
     "./skills/security-review-diff",
     "./skills/security-triage-findings"
   ],
-  "version": "0.9.1"
+  "version": "0.9.2"
 }
