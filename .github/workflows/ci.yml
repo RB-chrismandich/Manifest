@@ -27,10 +27,6 @@ jobs:
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7
         with:
           python-version: "3.9"
-      - name: Set up managed runtime Python
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7
-        with:
-          python-version: "3.14"
       - name: Install pinned hook dependency
         run: python3.9 -m pip install pyyaml==6.0.3
       - name: Exercise deployed Python hooks
@@ -195,12 +191,6 @@ jobs:
       - name: uv build (configs/claude)
         run: uv build --project configs/claude
 
-      # manifest-delegate ships its own pyproject/uv.lock. Without these it is
-      # the one packaging surface in the repo with no build-time verification,
-      # so its lockfile could drift silently.
-      - name: uv lock --check (plugins/manifest-delegate)
-        run: uv lock --check --project plugins/manifest-delegate
-
       # --- pre-commit on changed files: the no-bypass gate of record (feature 366) ---
       # Runs the repo's .pre-commit-config.yaml against files changed in this
       # PR/push so standards (ruff, shfmt, gitleaks, markdownlint, ...) cannot be
@@ -316,35 +306,6 @@ jobs:
         run: |
           pip install -e ./configs/claude/scripts/manifest_model_policy
           pip install -r tests/requirements-ci.txt -r tests/requirements-runtime.txt .
-
-      - name: Provision delegated cgroup v2 containment venue
-        run: |
-          set -euo pipefail
-          root=/sys/fs/cgroup
-          venue="$root/manifest-ci"
-          runner_user="$(id -un)"
-          runner_group="$(id -gn)"
-          test -f "$root/cgroup.controllers"
-          sudo mkdir -p "$venue"
-          # cgroup v2 migration requires write access to the source/destination
-          # common ancestor. This venue contains cooperative descendants; it is
-          # not a hostile same-UID sandbox.
-          sudo chown "$runner_user:$runner_group" "$venue" "$venue/cgroup.procs" "$venue/cgroup.kill"
-          test -w "$venue"
-          test -w "$venue/cgroup.procs"
-          test -w "$venue/cgroup.kill"
-
-      - name: Run Linux cgroup containment venue
-        run: |
-          set -euo pipefail
-          venue=/sys/fs/cgroup/manifest-ci
-          runner_user="$(id -un)"
-          sudo bash -c '
-            echo $$ > "$1/cgroup.procs"
-            exec runuser -u "$2" -- env \
-              "PATH=$3" MANIFEST_CGROUP_ROOT="$1" CI=true \
-              pytest -vv tests/python/test_delegate_containment_native.py -m native
-          ' bash "$venue" "$runner_user" "$PATH"
 
       - name: Run Python tests (if any exist)
         run: |

@@ -62,7 +62,13 @@ def test_weekly_health_report_accepts_only_complete_fresh_evidence_and_retains_t
     assert report["harnesses"]["claude"]["status"] == "ok"
     assert report["harnesses"]["omp"]["status"] == "ok"
     assert report["mcp"]["claude"]["status"] == "ok"
-    assert report["hooks"]["status"] == "ok"
+    # The Stop-hook smoke retired with manifest-delegate; the section stays.
+    assert report["hooks"] == {
+        "status": "not_applicable",
+        "hashes": {},
+        "checks": [],
+        "findings": [],
+    }
     assert report["pins"]["status"] == "ok"
 
     out_dir = Path(env["XDG_STATE_HOME"]) / "manifest/reports"
@@ -200,10 +206,10 @@ def test_weekly_health_report_degrades_on_unverifiable_local_state(
     assert expected_code in {finding["code"] for finding in report["findings"]}
 
 
-def test_weekly_health_report_degrades_safely_on_probe_timeout_and_hook_failure(
+def test_weekly_health_report_degrades_safely_on_probe_timeout(
     report_bundle: Path, tmp_path: Path
 ) -> None:
-    """Probe timeouts and unparseable hook output degrade without leaking text."""
+    """Probe timeouts degrade the report without leaking probe text."""
     module = load_runtime_module(
         _report_script(report_bundle), f"health_report_probe_{tmp_path.name}"
     )
@@ -216,31 +222,13 @@ def test_weekly_health_report_degrades_safely_on_probe_timeout_and_hook_failure(
         if len(command) > 1 and Path(command[1]).name == "mcp_health.py":
             return module.CommandResult("timeout")
         if len(command) > 1 and Path(command[1]).name == "hook_smoke.py":
-            return module.CommandResult(
-                "complete",
-                1,
-                json.dumps(
-                    {
-                        "schema_version": 1,
-                        "observed_at": "2026-09-20T12:00:00Z",
-                        "status": "degraded",
-                        "hashes": {},
-                        "checks": [],
-                        "findings": ["runtime_unavailable"],
-                    }
-                )
-                + " https://secret.invalid/token",
-            )
+            raise AssertionError("the retired Stop-hook smoke must not run")
         return healthy(argv, timeout_seconds, environment)
 
     report = collect_report(module, env, runtime_root, now, failed_runner)
 
-    encoded = json.dumps(report, sort_keys=True)
     assert report["status"] == "degraded"
-    assert {"mcp_timeout", "hook_unparseable"} <= {
-        finding["code"] for finding in report["findings"]
-    }
-    assert "secret.invalid" not in encoded
+    assert "mcp_timeout" in {finding["code"] for finding in report["findings"]}
 
 
 def test_health_report_bounded_runner_terminates_a_sleeping_process_group(

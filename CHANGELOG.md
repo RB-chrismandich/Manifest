@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- Bump the eight domain bundles from 0.8.0 to 0.9.0 (minor: skills were
+  removed), so the release workflow publishes the skill and `manifest-delegate`
+  retirements. The ADHD addon stays at 0.2.8.
+- Retire `manifest-delegate`. OMP's `task`/`hub` and Orca now cover running
+  other agent CLIs, background jobs and cross-vendor review, so the plugin, its
+  `/delegate` and `/delegate-setup` skills, the `delegate-runner` agent, its
+  Stop review gate and SessionStart/SessionEnd hooks, its tests, smoke
+  scenarios and spec 675 contracts are removed, along with the delegate-runner
+  exception in the shared dispatch contract. Jules support went with it:
+  `--enable-jules`/`--disable-jules` are now notice-only no-ops, a `jules:`
+  section in an existing `services.yml` is ignored, and `bootstrap/lib/jules.sh`
+  and `docs/JULES.md` are gone (the `jules` GitHub review bot and issue label
+  are unaffected). The env-check health report no longer runs the Stop-hook
+  smoke (`hooks` reports `not_applicable`); reinstalling health reporting
+  deletes the owned `hook_smoke*.py` copies and accepts receipts that still
+  carry `hook_hashes`. Existing installs keep the plugin until you remove it,
+  for example `claude plugin uninstall manifest-delegate@manifest`; leftover
+  `delegation.*` files in the Claude config directory are never treated as
+  orphans.
+
 - Retire three skills. `security-refute-findings` was a deprecated alias:
   use `security-triage-findings`. `config-audit` is folded into
   `deploy-reconcile`, which now carries its per-harness native comparison,

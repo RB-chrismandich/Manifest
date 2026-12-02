@@ -2,7 +2,6 @@
 
 import json
 import os
-import shutil
 import site
 import subprocess
 import sys
@@ -70,7 +69,6 @@ def run_scenarios():
         home = Path(temp)
         _prepare_fixture(home)
         env = _isolated_env(home)
-        _run_managed_delegate(env, home)
         _run_shell_helper_scenarios(env, home)
         _run_python_hook_scenarios(env, home)
         run_plugin_cases(env, home)
@@ -100,7 +98,6 @@ def _isolated_env(home):
         "XDG_CONFIG_HOME": str(home / "xdg"),
         "XDG_STATE_HOME": str(home / "xdg-state"),
         "MANIFEST_STATE_ROOT": str(home / "state"),
-        "MANIFEST_DELEGATIONS_DIR": str(home / "delegations"),
         "CLAUDE_SESSIONS_DIR": str(home / "sessions"),
         "CONSTITUTION_STATE_DIR": str(home / "constitution-state"),
         "GUIDANCE_STATE_DIR": str(home / "guidance-state"),
@@ -111,56 +108,6 @@ def _isolated_env(home):
         "GIT_CONFIG_GLOBAL": os.devnull,
         "GIT_CONFIG_COUNT": "0",
     }
-
-
-def _run_managed_delegate(env, home):
-    managed_python = next(
-        (
-            shutil.which(f"python3.{minor}")
-            for minor in range(14, 10, -1)
-            if shutil.which(f"python3.{minor}")
-        ),
-        None,
-    )
-    if managed_python is None:
-        raise RuntimeError(
-            "CPython >=3.11 is required to provision the managed delegate runtime"
-        )
-    venv = home / ".claude" / ".venv"
-    subprocess.run(
-        [managed_python, "-m", "venv", str(venv)], check=True, cwd=ROOT, env=env
-    )
-    subprocess.run(
-        [
-            str(venv / "bin/python"),
-            "-m",
-            "pip",
-            "install",
-            "--disable-pip-version-check",
-            str(SCRIPTS / "manifest_model_policy"),
-        ],
-        check=True,
-        cwd=ROOT,
-        env=env,
-    )
-    config = home / ".claude" / "config"
-    config.mkdir(parents=True)
-    (config / "delegation.json").write_text('{"review_gate":{"enabled":true}}\n')
-    transcript = home / "stop-transcript.jsonl"
-    transcript.write_text('{"type":"user","message":{"content":"review"}}\n')
-    root = ROOT / "plugins/manifest-delegate"
-    run_case(
-        ["sh", str(root / "scripts/stop_gate_hook.sh")],
-        {"hook_event_name": "Stop", "transcript_path": str(transcript)},
-        dict(env, CLAUDE_PLUGIN_ROOT=str(root)),
-        home,
-        (
-            '{"decision":"approve","reason":"no code edits"}\n',
-            "{}\n",
-        ),
-        "",
-        "manifest-delegate Stop shell/Python/delegate no-edit path",
-    )
 
 
 def _run_shell_helper_scenarios(env, home):
@@ -287,16 +234,6 @@ def _run_version_pin(env, home):
 
 def _run_python_hook_scenarios(env, home):
     _run_guidance_paths(env, home)
-    stop = ROOT / "plugins/manifest-delegate/scripts/stop_gate_hook.py"
-    run_case(
-        [sys.executable, str(stop)],
-        {"stop_hook_active": True},
-        env,
-        home,
-        ("{}\n", '{"decision": "approve", "reason": "stop-hook-active"}\n'),
-        "",
-        "manifest-delegate Stop recursion guard",
-    )
     for name, case in PYTHON_CASES.items():
         run_case(
             [sys.executable, str(SCRIPTS / name), *case.get("args", [])],
@@ -403,10 +340,4 @@ def verify_plugin_state(case, home):
             raise AssertionError(
                 "compact SessionStart did not increment compaction count: "
                 + repr(state)
-            )
-    if case["plugin"] == "manifest-delegate" and case["event"] == "SessionStart":
-        captured = home / ".manifest/delegate/sessions.json"
-        if not captured.is_file() or "py39" not in captured.read_text():
-            raise AssertionError(
-                "manifest-delegate SessionStart did not capture its session"
             )
