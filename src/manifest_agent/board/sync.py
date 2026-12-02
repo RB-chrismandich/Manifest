@@ -55,7 +55,7 @@ from typing import Any
 
 from manifest_agent.board import directives, remote
 from manifest_agent.board.config import BoardConfig
-from manifest_agent.board.ledger import LedgerState, Written
+from manifest_agent.board.ledger import HANDOFF_PREFIX, LedgerState, Written
 from manifest_agent.board.model import Directive, Step, WorkItem
 from manifest_agent.board.remote import Card, Seen
 from manifest_agent.board.structure import Layout, ensure_labels
@@ -279,14 +279,12 @@ class BoardSync(BoardView):
         tasks = self._active_tasks()
         for item_id, link in list(state.written.items()):
             if not link.retired and link.task_id not in tasks:
-                _add(state, report, _pull_gone(self, state, item_id, link, stamp))
+                _pull_left(self, state, report, item_id, stamp)
         live: set[str] = set()
         for card in self._cards():
             if not self._mine(state, card):
                 continue
-            if self.held_elsewhere(card):
-                if card.item_id in state.written:
-                    del state.written[card.item_id]  # now another device's card
+            if _held(self, state, card):
                 continue
             live.add(card.task_id)
             self._pull_card(state, card, stamp, report)
@@ -379,6 +377,35 @@ def _closed(state: LedgerState, item_id: str, fields: dict[str, Any]) -> bool:
         del state.written[item_id]
         return False
     state.queue.pop(item_id, None)
+    return True
+
+
+def _pull_left(
+    sync: BoardSync, state: LedgerState, report: SyncReport, item_id: str, now: float
+) -> None:
+    """An item's card left the board: retire it, with news for its agent."""
+    link = state.written[item_id]
+    if link.remote:  # another device's card: its news is not ours
+        state.retire(item_id, now)
+        return
+    _add(state, report, _pull_gone(sync, state, item_id, link, now))
+
+
+def _held(sync: BoardSync, state: LedgerState, card: Card) -> bool:
+    """Another device holds the card, so this one lets it go.
+
+    A handoff card's link is kept, marked remote, so the intake device can
+    still tell how the handoff ended; any other link is dropped.
+    """
+    link = state.written.get(card.item_id)
+    if not sync.held_elsewhere(card):
+        if link is not None:
+            link.remote = False  # released back to this device
+        return False
+    if link is not None and card.item_id.startswith(HANDOFF_PREFIX):
+        link.remote = True
+    elif link is not None:
+        del state.written[card.item_id]  # now another device's card
     return True
 
 

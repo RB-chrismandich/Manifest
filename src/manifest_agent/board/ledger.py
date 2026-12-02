@@ -46,6 +46,7 @@ from manifest_agent.paths import xdg_paths
 
 _SCHEMA_VERSION = 2
 _RETIRED_LIMIT = 500
+HANDOFF_PREFIX = "gtd-"  # item ids of GTD handoff cards
 _UNTRACKED_ACK_SECONDS = 24 * 3600
 
 
@@ -71,6 +72,9 @@ class Written:
     # due date of a recurring occurrence Manifest has started to close: its
     # labels may already be off, so this is how a failed close is found again
     closing: str = ""
+    # another device holds the card: a handoff link is kept only so this
+    # device can tell how the handoff ended; it never syncs the card
+    remote: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return dict(self.__dict__)
@@ -128,7 +132,8 @@ class LedgerState:
     def live(self, item_id: str) -> Written | None:
         """The item's card as last written, unless it was retired."""
         link = self.written.get(item_id)
-        return link if link is not None and not link.retired else None
+        live = link is not None and not link.retired and not link.remote
+        return link if live else None
 
     def retire(self, item_id: str, at: float, archived: bool = False) -> None:
         """Remember that the item's card left the board; keep the newest few."""

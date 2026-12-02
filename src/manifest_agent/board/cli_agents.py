@@ -95,13 +95,14 @@ def _adopt_claim(
 ) -> None:
     """Take a claimed card on here; the next sync rewrites its footer.
 
-    Feedback already pulled for the card was addressed to whoever held it
-    (often ``unassigned``); it goes to the claimant now.
+    Feedback already pulled for this card was addressed to whoever held it
+    (often ``unassigned``); it goes to the claimant now. Feedback for an
+    earlier card of the same item stays with that card's attempt.
     """
     state.written[card.item_id] = Written(card.task_id, harness, session or None)
     owner = {"harness": harness, "session": session or None}
     state.inbox = [
-        replace(d, meta={**d.meta, **owner}) if d.item_id == card.item_id else d
+        replace(d, meta={**d.meta, **owner}) if _for_card(d, card) else d
         for d in state.inbox
     ]
     state.queue[card.item_id] = {
@@ -112,6 +113,12 @@ def _adopt_claim(
         "step": Step.PLANNING.value,
         "session": session or None,
     }
+
+
+def _for_card(directive, card) -> bool:
+    """The directive was pulled from this very card, not an earlier one."""
+    task = str(directive.meta.get("task") or "")
+    return directive.item_id == card.item_id and task in {"", card.task_id}
 
 
 @click.command("claim")

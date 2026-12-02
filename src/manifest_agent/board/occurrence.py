@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from manifest_agent.board.ledger import LedgerState
+from manifest_agent.board.ledger import HANDOFF_PREFIX, LedgerState
 from manifest_agent.board.model import Step
 from manifest_agent.board.sync import SyncReport
 from manifest_agent.board.view import (
@@ -19,7 +19,7 @@ from manifest_agent.board.view import (
 if TYPE_CHECKING:
     from manifest_agent.board.handoff import GtdHandoff
 
-ITEM_PREFIX = "gtd-"
+ITEM_PREFIX = HANDOFF_PREFIX
 
 
 def handed_over(handoff: GtdHandoff, task: dict) -> bool:

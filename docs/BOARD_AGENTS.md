@@ -210,7 +210,10 @@ refused before any comment is posted. Claim fields are percent-encoded, so a
 device name with spaces, such as `Mac Studio`, keeps its own claim. The
 winner's next sync moves the card to its device and harness, the device that
 took the handoff stops writing to it, and that device still checks off your
-original task when the card reaches Done. `release` puts the card back in Up
+original task when the card reaches Done, even if the card was checked off
+there before it synced. Feedback pulled from the card before the claim goes to
+the claimant; feedback from an earlier card for the same task stays with that
+earlier attempt. `release` puts the card back in Up
 next as an unassigned card of the intake device. Only the device that holds the
 claim can release it; another device's `release` is refused and changes nothing.
 

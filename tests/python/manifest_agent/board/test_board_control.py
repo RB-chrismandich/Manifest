@@ -272,6 +272,51 @@ def test_claimant_takes_the_card_and_the_intake_device_lets_go(run, fake, on):
     assert out["directives"] == []  # the claimant's moves are not news here
 
 
+def test_a_claimed_card_checked_off_in_done_still_closes_your_task(run, fake, on):
+    task, card = _handoff(run, fake, on)
+    item_id = f"gtd-{task['id']}"
+    on("Laptop")
+    run("claim", card["id"], "--harness", "codex", "--session", "cx")
+    run("sync")
+    on("Mac Studio", INTAKE)
+    run("sync")  # sees the claim; keeps only what the handoff needs
+    on("Laptop")
+    run("report", "--item", item_id, "--step", "done")
+    run("sync")
+    fake.human_complete(card["id"])  # checked off in Done before intake syncs
+
+    on("Mac Studio", INTAKE)
+    out = json.loads(run("sync", "--json"))
+
+    assert out["gtd_closed"] == [item_id] and out["gtd_returned"] == []
+    assert fake.objects["tasks"][task["id"]]["checked"] is True
+    assert out["directives"] == []
+
+
+def test_feedback_from_an_earlier_attempt_stays_with_it(run, fake, on):
+    task, card = _handoff(run, fake, on)
+    fake.human_comment(card["id"], "/cancel")
+    run("sync")
+    fake.human_complete(card["id"])  # before Done: the task comes back to you
+    run("sync")
+    fake.objects["tasks"][task["id"]]["labels"] = ["agent"]  # hand it over again
+    run("sync")
+    new = next(
+        t
+        for t in fake.find("tasks", content="Book the dentist")
+        if "manifest-item:" in str(t.get("description") or "") and not t["checked"]
+    )
+    assert new["id"] != card["id"]
+
+    run("claim", new["id"], "--harness", "claude-code", "--session", "s2")
+    run("sync")
+
+    pending = json.loads(
+        run("inbox", "--harness", "claude-code", "--session", "s2", "--json")
+    )
+    assert pending == []
+
+
 def test_release_returns_the_card_to_the_queue(run, fake, on):
     _task, card = _handoff(run, fake, on)
     on("Laptop")
