@@ -214,20 +214,25 @@ class GtdHandoff:
         if not self._active(report):
             return report
         for ref, card in self._gtd_cards(state).items():
-            self._settle(card, ref, report)
+            self._settle(state, card, ref, report)
+        seen = set(self._gtd_cards(state))
         for task in self._unlinked(state):
+            seen.add(str(task["id"]))
             record, added = self._record(str(task["id"]))
             if record in {"open", "done"} and _done_card_gone(self, state, task):
-                _finish(self, task, f"{ITEM_PREFIX}{task['id']}", report)
+                _finish(self, state, task, f"{ITEM_PREFIX}{task['id']}", report)
                 continue
             labels = set(task.get("labels") or [])
             if record == "open" or (record == "returned" and labels & set(added)):
                 self._hand_back(task, added, record == "open")
                 report.gtd_returned.append(f"{ITEM_PREFIX}{task['id']}")
                 self.checkpoint()
+        _retry_closing(self, state, seen, report)
         return report
 
-    def _settle(self, card: Card, ref: str, report: SyncReport) -> None:
+    def _settle(
+        self, state: LedgerState, card: Card, ref: str, report: SyncReport
+    ) -> None:
         task = self.client.get_task(ref)
         gone = task is None or bool(task.get("is_deleted"))
         if not gone and not _handed_over(self, task):
@@ -252,7 +257,7 @@ class GtdHandoff:
             live = self.engine._recheck(card.task_id)
             section = str((live or {}).get("section_id") or "")
             if self.layout.step_of(section) is Step.DONE:  # not moved out since
-                _finish(self, task, card.item_id, report)
+                _finish(self, state, task, card.item_id, report)
             return
         waiting = self.config.handoff.waiting_label
         labels = [str(label) for label in task.get("labels") or []]
@@ -333,10 +338,46 @@ def _tidy_settled(handoff: GtdHandoff, card_id: str) -> bool:
     return True
 
 
-def _finish(handoff: GtdHandoff, task: dict, item_id: str, report: SyncReport) -> None:
+def _retry_closing(
+    handoff: GtdHandoff, state: LedgerState, seen: set[str], report: SyncReport
+) -> None:
+    """Finish recurring closes that failed after their labels came off.
+
+    Such a task carries no ``agent`` label and its card may be checked off, so
+    neither the board nor the label finds it; the ledger's ``closing`` mark
+    does. It is retried while its card was checked off in Done and the
+    occurrence is still the one due; anything else drops the mark.
+    """
+    for item_id, link in list(state.written.items()):
+        ref = item_id.removeprefix(ITEM_PREFIX)
+        if not link.closing or ref == item_id or ref in seen:
+            continue
+        task = handoff.client.get_task(ref)
+        due = str(((task or {}).get("due") or {}).get("date") or "")
+        if (
+            task is not None
+            and not task.get("is_deleted")
+            and not task.get("checked")
+            and due == link.closing
+            and _handed_over(handoff, task)
+            and _done_card_gone(handoff, state, task)
+        ):
+            _finish(handoff, state, task, item_id, report)
+        else:
+            link.closing = ""
+            handoff.checkpoint()
+
+
+def _finish(
+    handoff: GtdHandoff,
+    state: LedgerState,
+    task: dict,
+    item_id: str,
+    report: SyncReport,
+) -> None:
     """Close the user's task (a recurring one: its one occurrence)."""
     if is_recurring(task):
-        if not _close_occurrence(handoff, task, item_id):
+        if not _close_occurrence(handoff, state, task, item_id):
             return
     else:
         handoff.client.set_task_completed(str(task["id"]), True)
@@ -344,14 +385,18 @@ def _finish(handoff: GtdHandoff, task: dict, item_id: str, report: SyncReport) -
     handoff.checkpoint()
 
 
-def _close_occurrence(handoff: GtdHandoff, task: dict, item_id: str) -> bool:
+def _close_occurrence(
+    handoff: GtdHandoff, state: LedgerState, task: dict, item_id: str
+) -> bool:
     """Check off a recurring task's one occurrence; True when this call did.
 
     Closing a recurring task schedules its next occurrence and leaves it
     open. So a ``handoff done`` note naming the occurrence's due date goes on
     first, the labels come off, and the occurrence is closed only while it is
     still the one due: later syncs see the handoff settled. The labels come
-    off before the close, so any label found after it is a new handoff.
+    off before the close, so any label found after it is a new handoff; the
+    ledger marks the close first, so a close that fails after the labels are
+    off is still found and retried.
     """
     ref, config = str(task["id"]), handoff.config
     due = str((task.get("due") or {}).get("date") or "")
@@ -364,9 +409,16 @@ def _close_occurrence(handoff: GtdHandoff, task: dict, item_id: str) -> bool:
         handoff.client.create_object("comments", {"task_id": ref, "content": body})
     authors = known_authors(handoff.engine)
     closing = handoff_done_due(handoff.client, config, ref, authors) == due
+    link = state.written.get(item_id)
     if closing:
+        if link is not None and link.closing != due:
+            link.closing = due
+            handoff.checkpoint()
         handoff._hand_back(task, added, note=False)
         handoff.client.set_task_completed(ref, True)
+    if link is not None and link.closing:
+        link.closing = ""
+        handoff.checkpoint()
     return closing
 
 

@@ -68,6 +68,9 @@ class Written:
     # column Manifest is moving the card to; a card found there was not
     # dragged by a person, even if the footer's seen line was not updated yet
     expect: str = ""
+    # due date of a recurring occurrence Manifest has started to close: its
+    # labels may already be off, so this is how a failed close is found again
+    closing: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return dict(self.__dict__)
@@ -133,7 +136,11 @@ class LedgerState:
         if link is not None:
             link.retired, link.at, link.archived = True, at, archived
         retired = sorted(
-            (key for key, value in self.written.items() if value.retired),
+            (
+                key
+                for key, value in self.written.items()
+                if value.retired and not value.closing
+            ),
             key=lambda key: self.written[key].at,
         )
         for key in retired[: max(0, len(retired) - _RETIRED_LIMIT)]:

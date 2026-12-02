@@ -198,6 +198,30 @@ def test_labelling_a_settled_recurring_task_again_is_a_new_handoff(parts, fake, 
     assert fake.calls.count(("complete", task["id"])) == 1
 
 
+def _fail_completing(fake, monkeypatch, task_id):
+    """Make checking off ``task_id`` fail; returns the real method."""
+    real = fake.set_task_completed
+
+    def flaky(target, completed):
+        if target == task_id:
+            raise RuntimeError("Todoist is unavailable")
+        real(target, completed)
+
+    monkeypatch.setattr(fake, "set_task_completed", flaky)
+    return real
+
+
+def _checked_off_in_done(parts, fake, layout, task):
+    """Hand ``task`` over, then move its card to Done and check it off."""
+    handoff, engine, state = parts
+    _cycle(handoff, engine, state)
+    item_id = f"gtd-{task['id']}"
+    card_id = state.written[item_id].task_id
+    fake.human_move(card_id, layout.section_id("family", Step.DONE))
+    fake.human_complete(card_id)
+    return item_id
+
+
 def test_a_failed_occurrence_close_keeps_its_done_card_for_the_retry(
     parts, fake, home, monkeypatch
 ):
@@ -207,14 +231,7 @@ def test_a_failed_occurrence_close_keeps_its_done_card_for_the_retry(
     _cycle(handoff, engine, state)
     item_id = f"gtd-{task['id']}"
     state.queue[item_id] = {"step": Step.DONE.value}
-    real = fake.set_task_completed
-
-    def flaky(task_id, completed):
-        if task_id == task["id"]:
-            raise RuntimeError("Todoist is unavailable")
-        real(task_id, completed)
-
-    monkeypatch.setattr(fake, "set_task_completed", flaky)
+    real = _fail_completing(fake, monkeypatch, task["id"])
     with pytest.raises(RuntimeError):
         _cycle(handoff, engine, state)
     monkeypatch.setattr(fake, "set_task_completed", real)
@@ -226,6 +243,47 @@ def test_a_failed_occurrence_close_keeps_its_done_card_for_the_retry(
     assert task["due"]["date"] == "2026-12-04+" and task["labels"] == ["next"]
 
 
+def test_a_failed_close_after_a_done_card_was_checked_off_is_retried(
+    parts, fake, home, layout, monkeypatch
+):
+    handoff, engine, state = parts
+    task = _gtd_task(fake, home)
+    task["due"] = {"date": "2026-12-04", "is_recurring": True}
+    item_id = _checked_off_in_done(parts, fake, layout, task)
+    real = _fail_completing(fake, monkeypatch, task["id"])
+    with pytest.raises(RuntimeError):
+        _cycle(handoff, engine, state)
+    assert task["labels"] == ["next"]  # the labels came off before the failure
+    monkeypatch.setattr(fake, "set_task_completed", real)
+
+    report = _cycle(handoff, engine, state)
+
+    assert report.gtd_closed == [item_id] and report.gtd_returned == []
+    assert fake.calls.count(("complete", task["id"])) == 1
+    assert task["due"]["date"] == "2026-12-04+" and task["labels"] == ["next"]
+    assert state.written[item_id].closing == ""
+    again = _cycle(handoff, engine, state)
+    assert (again.gtd_closed, again.gtd_returned) == ([], [])
+    assert fake.calls.count(("complete", task["id"])) == 1
+
+
+def test_a_closing_mark_is_dropped_once_the_occurrence_moved_on(
+    parts, fake, home, layout
+):
+    handoff, engine, state = parts
+    task = _gtd_task(fake, home)
+    task["due"] = {"date": "2026-12-04", "is_recurring": True}
+    item_id = _checked_off_in_done(parts, fake, layout, task)
+    _cycle(handoff, engine, state)  # closes the occurrence; the due moves on
+    state.written[item_id].closing = "2026-12-04"  # as if left by a lost reply
+
+    _cycle(handoff, engine, state)
+
+    assert state.written[item_id].closing == ""
+    assert fake.calls.count(("complete", task["id"])) == 1
+    assert task["due"]["date"] == "2026-12-04+"
+
+
 @pytest.mark.parametrize("recurring", [False, True])
 def test_a_done_card_checked_off_before_the_sync_closes_your_task(
     parts, fake, home, layout, recurring
@@ -234,11 +292,7 @@ def test_a_done_card_checked_off_before_the_sync_closes_your_task(
     task = _gtd_task(fake, home)
     if recurring:
         task["due"] = {"date": "2026-12-04", "is_recurring": True}
-    _cycle(handoff, engine, state)
-    item_id = f"gtd-{task['id']}"
-    card_id = state.written[item_id].task_id
-    fake.human_move(card_id, layout.section_id("family", Step.DONE))
-    fake.human_complete(card_id)
+    item_id = _checked_off_in_done(parts, fake, layout, task)
 
     report = _cycle(handoff, engine, state)
 
