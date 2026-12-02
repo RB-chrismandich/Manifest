@@ -72,7 +72,7 @@ def default_agent_runner(
     as explicit success criteria and the run's own success verdict is used.
     """
     try:
-        from browser_use import Agent, ChatOpenAI  # type: ignore
+        from browser_use import Agent, Browser, ChatOpenAI  # type: ignore
     except ImportError as exc:
         raise RuntimeError(
             "mode: agent requires browser-use — install "
@@ -88,13 +88,9 @@ def default_agent_runner(
     kwargs: dict[str, Any] = {
         "task": full_task,
         "llm": ChatOpenAI(model=os.environ.get("SMOKE_AGENT_MODEL", "gpt-4.1-mini")),
+        # browser-use 1.0 defaults to its cloud browser; ask for local Chromium.
+        "browser": Browser("chromium", headless=True),
     }
-    try:  # headless when the profile API is available; otherwise Agent defaults
-        from browser_use import BrowserProfile  # type: ignore
-
-        kwargs["browser_profile"] = BrowserProfile(headless=True)
-    except Exception:
-        pass
 
     async def _run():
         return await asyncio.wait_for(
