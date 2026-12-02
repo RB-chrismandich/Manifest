@@ -401,10 +401,10 @@
           "digest": null
         },
         "linux-x64": {
-          "digest": "6b792dc22525a53f1abf89afa028325a711ab753a8ac3cd2ff854f376ecfe103"
+          "digest": "b1a9eb8139cf183dba0f15088307979e445e8a1d5414003555fb5c0f28921902"
         },
         "linux-arm64": {
-          "digest": "c871b06d980abc795b703af21547a6f27512b5a808afa1c307b4c0b81a2b0b12"
+          "digest": "7bfdd88f789989617df3ccecf5a2f3c650ffaddd2d13281610641e8cc99f40a5"
         }
       }
     }
