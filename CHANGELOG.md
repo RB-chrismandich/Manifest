@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Add opt-in Todoist onboarding: `manifest board onboard` (and
+  `./bootstrap.sh --setup-todoist`, which wraps it) checks a host's Todoist
+  access with a read-only call and previews the board; only `--apply` creates
+  it. With `--op-ref op://vault/item/field` the token stays in 1Password:
+  `op run` sets `$TODOIST_API_TOKEN` for one child process, and only the
+  reference is saved (`~/.config/manifest/todoist-credential.yml`, mode 600).
+  `manifest board op-run -- <command>` runs board commands the same way, and
+  `manifest board setup --check-access` confirms the token before planning.
+  Missing, locked or denied `op` and bad references stop before any Todoist
+  write; secrets are never printed. Normal bootstrap, update and install never
+  call 1Password or Todoist, and no sync schedule is installed. Hosts without
+  a saved reference keep using `$TODOIST_API_TOKEN` or the token file. In the
+  `manifest-agent` package and bootstrap only; no bundle version change.
 - Bump the eight domain bundles from 0.9.0 to 0.9.1 (patch: a skill script
   changed), so the release workflow publishes the smoke agent's move to
   browser-use 1.0 and the Click 8.5.1 minimum (#1113). 0.9.0 was published

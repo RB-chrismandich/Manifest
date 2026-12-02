@@ -123,6 +123,8 @@ rather than delivered again.
 ```bash
 manifest board setup            # show what would be created
 manifest board setup --apply    # create the projects, columns, label, filter
+manifest board onboard          # first time on a host: check access, then preview
+                                # (see Credentials for the 1Password option)
 manifest board sync --dry-run   # read Todoist, list every write, change nothing
 manifest board sync             # push items, pull feedback
 ```
@@ -282,6 +284,85 @@ as a daily launchd job or systemd timer, alongside `manifest board sync`. Set
 
 ## Credentials
 
-The token comes from `$TODOIST_API_TOKEN` or `~/.config/manifest/todoist.token`.
-The file must be mode 600; sync refuses a file others can read. The token is
-never logged or written anywhere by Manifest, and must never be committed.
+Without 1Password the token comes from `$TODOIST_API_TOKEN` or
+`~/.config/manifest/todoist.token`. The file must be mode 600; sync refuses a
+file others can read. The token is never logged or written anywhere by
+Manifest, and must never be committed.
+
+### Onboarding a host with 1Password (opt-in)
+
+A host can keep the token in 1Password instead, so it is never on disk. Only
+a [secret reference](https://developer.1password.com/docs/cli/secret-references/)
+(`op://vault/item/field`; in the 1Password app, open the field's menu and
+choose Copy Secret Reference) is saved, in
+`~/.config/manifest/todoist-credential.yml` (mode 600). `op run` resolves it
+into `$TODOIST_API_TOKEN` for one child process at a time.
+
+Needs the 1Password CLI (`op`) with the desktop app integration turned on
+(Settings > Developer > Integrate with 1Password CLI) and the token stored in
+a field of an item you can read.
+
+```bash
+# Check access and preview. Writes nothing, locally or in Todoist.
+manifest board onboard --op-ref "op://Private/Todoist API/credential"
+
+# Save the reference and create the board (the same plan as `board setup`).
+manifest board onboard --op-ref "op://Private/Todoist API/credential" --apply
+
+# Later runs reuse the saved reference.
+manifest board onboard               # re-check and preview
+manifest board op-run -- sync        # any board command, token via op run
+manifest board op-run -- status
+
+# The same from a checkout, without rerunning bootstrap's install steps:
+./bootstrap.sh --setup-todoist --todoist-op-ref "op://Private/Todoist API/credential"
+./bootstrap.sh --setup-todoist --todoist-apply
+```
+
+What each step does:
+
+- **Preview** (`onboard` without `--apply`) runs `op run -- manifest board
+  setup --check-access --json`. The child confirms the token with a read-only
+  Todoist call, then lists what setup would create. Nothing is saved.
+- **Apply** (`--apply`) does the same check first; only if it passes does the
+  child create what is missing, and only then is the reference saved.
+- **Re-running** keeps your `board.yml` and any other keys in the credential
+  file, and creates nothing that already exists.
+- **Without a reference**, `onboard` checks and previews with
+  `$TODOIST_API_TOKEN` or the token file exactly as before, and never calls
+  `op`.
+
+A normal `./bootstrap.sh`, `--update-config`, `--reconfigure`, `manifest
+install` or `manifest update` never calls 1Password or Todoist and never
+installs a sync schedule.
+
+#### When it stops
+
+Every stop below happens before any Todoist write, and the reference is not
+saved. The token is never printed; a value passed to `--op-ref` that is not a
+reference (a pasted token, say) is refused without being echoed.
+
+| Message | Cause | Recovery |
+|---|---|---|
+| `1Password CLI (op) was not found` | `op` not on `PATH` | Install the 1Password CLI, turn on the app integration, re-run |
+| `1Password is locked or op is not signed in` | App locked, or no session | Unlock the app (or `op signin`), re-run |
+| `1Password denied access to the reference` | Prompt dismissed, or no access to the vault | Approve the prompt, or use an account that can read the vault |
+| `1Password could not resolve the reference` | Wrong vault, item or field | Copy the reference again with Copy Secret Reference |
+| `not a 1Password secret reference` | The value is not `op://vault/item/field` | Pass the reference, not the token |
+| `Todoist rejected the token from 1Password` | The field holds an old or wrong token | Put a current token (Todoist Settings > Integrations > Developer) in the field |
+
+To go back to the environment variable or token file, run `manifest board
+onboard --forget`. Board commands run without `op-run` on a 1Password host
+stop with a message pointing to `op-run`, and a reference is never sent to
+Todoist as if it were a token.
+
+#### Unattended sync is a separate opt-in
+
+Onboarding never installs or enables `manifest board schedule`. A scheduled
+sync runs with nobody at the keyboard, so `op run` cannot wait for a biometric
+or password unlock. Turn it on only after choosing a credential that works
+unattended, for example a 1Password service account limited to one vault
+(`OP_SERVICE_ACCOUNT_TOKEN` in the job's environment) or the mode 600 token
+file, and then run `manifest board schedule install --apply` yourself. The
+installed job runs `manifest board sync`; on a 1Password host, change it to
+`manifest board op-run -- sync --if-idle --quiet` with that credential.

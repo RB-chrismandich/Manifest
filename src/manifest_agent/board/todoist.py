@@ -7,6 +7,8 @@ in-memory fake and never reach the network.
 Token lookup order: ``$TODOIST_API_TOKEN``, then
 ``$XDG_CONFIG_HOME/manifest/todoist.token``. The file must not be readable by
 group or others; the token is never logged, echoed, or written anywhere.
+A host onboarded with 1Password (see ``onboard.py``) keeps only a reference on
+disk; ``manifest board op-run`` supplies ``$TODOIST_API_TOKEN`` per process.
 """
 
 from __future__ import annotations
@@ -60,13 +62,28 @@ def token_path(env: Mapping[str, str] | None = None) -> Path:
     return xdg_paths(env).config / "todoist.token"
 
 
+def credential_path(env: Mapping[str, str] | None = None) -> Path:
+    """Where ``manifest board onboard`` keeps a 1Password reference."""
+    return xdg_paths(env).config / "todoist-credential.yml"
+
+
 def resolve_token(env: Mapping[str, str] | None = None) -> str:
     source = os.environ if env is None else env
     value = source.get(TOKEN_ENV, "").strip()
+    if value.startswith("op://"):
+        raise TodoistError(
+            f"${TOKEN_ENV} holds a 1Password reference, not a token; run the "
+            "command through: manifest board op-run -- <command>"
+        )
     if value:
         return value
     path = token_path(env)
     if not path.is_file():
+        if credential_path(env).is_file():
+            raise TodoistError(
+                "this host keeps its Todoist token in 1Password; run: "
+                "manifest board op-run -- <command> (e.g. sync)"
+            )
         raise TodoistError(
             f"no Todoist token: set ${TOKEN_ENV} or create {path} (mode 600)"
         )

@@ -11,6 +11,12 @@ set_bootstrap_defaults() {
     UPDATE_CONFIG=false
     RECONFIGURE=false
 
+    # Opt-in Todoist board onboarding (bootstrap/lib/todoist.sh). Off unless
+    # --setup-todoist is given; nothing else in bootstrap reads these.
+    SETUP_TODOIST=false
+    TODOIST_OP_REF=""
+    TODOIST_APPLY=false
+
     # MCP scope defaults (server URLs are parsed from configs/claude/config/mcp_servers.yml)
     CLAUDE_MCP_SCOPE="${CLAUDE_MCP_SCOPE:-user}" # local | user | project
 
@@ -102,6 +108,14 @@ print_bootstrap_help() {
     echo "  --update-config     Refresh repo-owned config in ~/.claude, keeping runtime state"
     echo "  --reconfigure       Only update service toggles (skip full setup)"
     echo ""
+    echo "Todoist board (opt-in; runs on its own, no install or deploy):"
+    echo "  --setup-todoist          Check Todoist access and preview the agent board"
+    echo "  --todoist-op-ref REF     Read the token from 1Password (op://vault/item/field);"
+    echo "                           only the reference is saved, never the token"
+    echo "  --todoist-apply          Create the board and save the reference (with --setup-todoist)"
+    echo "                           Same as: manifest board onboard [--op-ref REF] [--apply]"
+    echo "                           Never installs a sync schedule"
+    echo ""
     echo "Examples:"
     echo "  $script_name                              # Full setup with all services"
     echo "  $script_name --disable-cursor             # Setup without Cursor"
@@ -110,6 +124,7 @@ print_bootstrap_help() {
     echo "  $script_name --install-mcp                # Configure MCP servers for enabled agents"
     echo "  $script_name --reconfigure --disable-cursor  # Just disable Cursor"
     echo "  $script_name --skip-auth                  # Setup without authentication checks"
+    echo "  $script_name --setup-todoist --todoist-op-ref op://Vault/Item/credential  # Preview"
 }
 
 parse_bootstrap_args() {
@@ -285,6 +300,26 @@ parse_bootstrap_args() {
                 RECONFIGURE=true
                 shift
                 ;;
+            --setup-todoist)
+                SETUP_TODOIST=true
+                shift
+                ;;
+            --todoist-op-ref)
+                if [[ $# -lt 2 || -z "$2" || "$2" == --* ]]; then
+                    echo -e "${RED}--todoist-op-ref needs a value (op://vault/item/field)${NC}" >&2
+                    exit 1
+                fi
+                TODOIST_OP_REF="$2"
+                shift 2
+                ;;
+            --todoist-op-ref=*)
+                TODOIST_OP_REF="${1#--todoist-op-ref=}"
+                shift
+                ;;
+            --todoist-apply)
+                TODOIST_APPLY=true
+                shift
+                ;;
             -h | --help)
                 print_bootstrap_help "${BOOTSTRAP_SCRIPT_NAME:-$0}"
                 exit 0
@@ -299,6 +334,15 @@ parse_bootstrap_args() {
 
     if [[ "$FORCE" == true && "$UPDATE_CONFIG" == true ]]; then
         echo -e "${RED}Cannot combine --force and --update-config${NC}" >&2
+        exit 1
+    fi
+
+    if [[ "$SETUP_TODOIST" != true && (-n "$TODOIST_OP_REF" || "$TODOIST_APPLY" == true) ]]; then
+        echo -e "${RED}--todoist-op-ref and --todoist-apply need --setup-todoist${NC}" >&2
+        exit 1
+    fi
+    if [[ "$SETUP_TODOIST" == true && ("$RECONFIGURE" == true || "$UPDATE_CONFIG" == true || "$FORCE" == true || "$INSTALL_MCP" == true) ]]; then
+        echo -e "${RED}--setup-todoist runs on its own; drop --reconfigure, --update-config, --force and --install-mcp${NC}" >&2
         exit 1
     fi
 }

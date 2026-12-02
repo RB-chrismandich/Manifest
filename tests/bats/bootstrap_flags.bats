@@ -147,6 +147,10 @@ seed_existing_claude_home() {
     seed_existing_claude_home
     install_offline_verified_uv_curl_stub
     make_stub claude 0
+    # Opt-in Todoist onboarding must stay out of a config update: a fake op
+    # records any call (bootstrap_todoist.bats covers the rest).
+    printf '#!/bin/bash\necho "op $*" >> "%s"\nexit 1\n' "$SANDBOX/op.log" > "$FAKE_BIN/op"
+    chmod +x "$FAKE_BIN/op"
 
     run env PATH="$FAKE_BIN:/usr/bin:/bin" \
         HOME="$HOME" \
@@ -176,4 +180,7 @@ seed_existing_claude_home() {
 
     run bash -c "ls -d '$HOME'/.claude.backup.* 2>/dev/null | wc -l | tr -d ' '"
     assert_output "0"
+
+    [[ ! -e "$SANDBOX/op.log" ]] || return 1
+    [[ ! -e "$XDG_CONFIG_HOME/manifest/todoist-credential.yml" ]]
 }
