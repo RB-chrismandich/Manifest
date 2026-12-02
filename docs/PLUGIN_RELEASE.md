@@ -147,8 +147,6 @@ force overwrite. This is a visible pre-mutation refusal, not simulated rollback.
 
 The eight domain contract versions move in lockstep. The ADHD portable addon is
 independent and has its own versioned contract and marketplace entry.
-`manifest-delegate` remains marketplace-only: it has no portable contract and is
-not a coordinator requirement; issue #819 tracks any future change to that boundary.
 
 ## Live Parity Credentials
 

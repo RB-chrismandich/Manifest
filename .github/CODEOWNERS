@@ -31,8 +31,6 @@
 /uv.lock                                           @RB-chrismandich
 /configs/claude/pyproject.toml                     @RB-chrismandich
 /configs/claude/uv.lock                            @RB-chrismandich
-/plugins/manifest-delegate/pyproject.toml          @RB-chrismandich
-/plugins/manifest-delegate/uv.lock                 @RB-chrismandich
 /plugins/stitch-design/runtime/node/package.json   @RB-chrismandich
 /plugins/stitch-design/runtime/node/package-lock.json @RB-chrismandich
 /.github/                                          @RB-chrismandich

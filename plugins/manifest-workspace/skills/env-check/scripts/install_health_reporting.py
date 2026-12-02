@@ -42,7 +42,6 @@ from health_install_receipts import (  # noqa: E402
     CLAUDE_WRAPPER_SOURCE,
     OMP_EXTENSION_SOURCE,
     RUNTIME_SOURCES,
-    _hook_hashes,
     _validate_receipt,
 )
 from health_install_reconcile import (  # noqa: E402
@@ -223,7 +222,6 @@ def _prepare_install(source_root: Path, environment: Mapping[str, str]) -> _Inst
         wrapper_payload=wrapper_payload,
         scheduler=scheduler,
         executables=executables,
-        hook_hashes=_hook_hashes(source_root),
         settings_target=settings_target,
         updated_settings=updated_settings,
         snapshots=snapshots,

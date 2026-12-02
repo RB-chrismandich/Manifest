@@ -228,5 +228,5 @@
     "skills/security-review-diff",
     "skills/security-triage-findings"
   ],
-  "version": "0.8.0"
+  "version": "0.9.0"
 }
