@@ -33,7 +33,13 @@ def test_matrix_has_an_explicit_state_for_every_harness_cell() -> None:
     assert lines
     assert all(line.count("|") == 9 for line in lines)
     assert "|  |" not in rendered
-    assert all(state in rendered for state in ("READY", "DEGRADED(", "N/A("))
+    assert all(
+        state in rendered for state in ("READY", "ON-DEMAND(", "DEGRADED(", "N/A(")
+    )
+    for hook in ("version-pin", "compose-commandments"):
+        row = next(line for line in lines if f"`manifest-ops:hook:{hook}`" in line)
+        antigravity_cell = row.split("|")[6].strip()
+        assert antigravity_cell.startswith("ON-DEMAND(")
     for line in lines:
         omp_cell = line.split("|")[-2].strip()
         assert omp_cell.startswith("UNVERIFIED(")

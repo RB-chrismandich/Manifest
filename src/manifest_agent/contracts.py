@@ -163,6 +163,14 @@ def _semantic_errors(document: Any) -> list[str]:
                             f"capabilities.{capability_type}: {identifier!r} is declared "
                             f"in both {previous_tier!r} and {tier.value!r} tiers"
                         )
+    compatibility = document.get("compatibility")
+    if isinstance(compatibility, dict):
+        errors.extend(
+            f"compatibility.{harness}: mode 'on_demand' is only valid on a "
+            "component, not on a whole bundle"
+            for harness, status in compatibility.items()
+            if isinstance(status, dict) and status.get("mode") == "on_demand"
+        )
     components = document.get("components")
     if isinstance(components, dict):
         for component_kind in _COMPONENT_KINDS:
