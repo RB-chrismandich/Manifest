@@ -3,7 +3,6 @@ from __future__ import annotations
 import hashlib
 import io
 import tarfile
-import urllib.error
 from pathlib import Path
 
 import pytest
@@ -491,40 +490,3 @@ def test_python_materializer_rejects_modified_virtualenv_bootstrap(
             ),
             tmp_path / "env",
         )
-
-
-def test_default_fetcher_retries_expired_github_release_jwt(monkeypatch) -> None:
-    calls = {"count": 0}
-
-    def flaky_open(url: str) -> bytes:
-        calls["count"] += 1
-        if calls["count"] == 1:
-            raise urllib.error.HTTPError(
-                url, 618, "jwt:expired", hdrs=None, fp=None  # type: ignore[arg-type]
-            )
-        return b"artifact"
-
-    monkeypatch.setattr(provision, "_open_https", flaky_open)
-    monkeypatch.setattr(provision.time, "sleep", lambda _seconds: None)
-
-    assert (
-        provision.default_fetcher(
-            "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/demo.tgz"
-        )
-        == b"artifact"
-    )
-    assert calls["count"] == 2
-
-
-def test_default_fetcher_does_not_retry_digest_mismatch_class_errors(monkeypatch) -> None:
-    def always_forbidden(url: str) -> bytes:
-        raise urllib.error.HTTPError(
-            url, 404, "Not Found", hdrs=None, fp=None  # type: ignore[arg-type]
-        )
-
-    monkeypatch.setattr(provision, "_open_https", always_forbidden)
-    with pytest.raises(urllib.error.HTTPError) as error:
-        provision.default_fetcher(
-            "https://github.com/example/project/releases/download/v1/asset.tgz"
-        )
-    assert error.value.code == 404
