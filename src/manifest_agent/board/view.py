@@ -180,9 +180,9 @@ def user_task_open(view: BoardView, card: Card) -> bool:
     """A handoff whose own task is still open: the handoff closes that first.
 
     A recurring task stays open after its occurrence is checked off, so once
-    the handoff has settled it it no longer counts: a ``handoff done`` note,
-    an occurrence that has moved on from the one the note names, and none of
-    the handoff's labels left. Until all three hold, a retry still has work.
+    the handoff has settled it it no longer counts: a ``handoff done`` note
+    and an occurrence that has moved on from the one the note names. Until
+    then a retry still has work, so the card stays.
     """
     kind, _, ref = card.source.partition(" ")
     if kind != "gtd" or not ref:
@@ -193,14 +193,10 @@ def user_task_open(view: BoardView, card: Card) -> bool:
     if not is_recurring(task):
         return True
     authors = known_authors(view)
-    record, added = handoff_record(view.client, view.config, ref, authors)
-    if record != "done":
+    if handoff_record(view.client, view.config, ref, authors)[0] != "done":
         return True
     due = str((task.get("due") or {}).get("date") or "")
-    if handoff_done_due(view.client, view.config, ref, authors) == due:
-        return True  # the occurrence was not closed yet
-    ours = {*added, view.config.agent_label}
-    return bool(ours & set(task.get("labels") or []))
+    return handoff_done_due(view.client, view.config, ref, authors) == due
 
 
 def is_recurring(task: dict) -> bool:

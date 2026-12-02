@@ -173,6 +173,31 @@ def test_a_recurring_task_is_closed_once_per_handoff(parts, fake, home):
     assert state.written[item_id].retired  # the Done card still archives
 
 
+def test_labelling_a_settled_recurring_task_again_is_a_new_handoff(parts, fake, home):
+    handoff, engine, state = parts
+    task = _gtd_task(fake, home)
+    task["due"] = {"date": "2026-12-04", "is_recurring": True}
+    _cycle(handoff, engine, state)
+    item_id = f"gtd-{task['id']}"
+    state.queue[item_id] = {"step": Step.DONE.value}
+    _cycle(handoff, engine, state)  # occurrence closed; the Done card stays
+    old_card = state.written[item_id].task_id
+    assert fake.objects["tasks"][old_card]["checked"] is False
+
+    task["labels"] = ["next", "agent"]  # hand the next occurrence over
+    report = _cycle(handoff, engine, state)
+
+    assert report.handed_off == [item_id]
+    assert "agent" in task["labels"] and "waiting" in task["labels"]
+    assert fake.objects["tasks"][old_card]["checked"] is True  # tidied away
+    new_card = state.written[item_id].task_id
+    assert new_card != old_card
+    assert _card(fake, handoff.config, handoff.layout, state, item_id).step == (
+        Step.QUEUED.value
+    )
+    assert fake.calls.count(("complete", task["id"])) == 1
+
+
 def test_a_failed_occurrence_close_keeps_its_done_card_for_the_retry(
     parts, fake, home, monkeypatch
 ):
