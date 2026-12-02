@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Bump the eight domain bundles from 0.8.0 to 0.9.0 (minor: skills were
+  removed), so the release workflow publishes the skill and `manifest-delegate`
+  retirements. The ADHD addon stays at 0.2.8.
 - Retire `manifest-delegate`. OMP's `task`/`hub` and Orca now cover running
   other agent CLIs, background jobs and cross-vendor review, so the plugin, its
   `/delegate` and `/delegate-setup` skills, the `delegate-runner` agent, its
