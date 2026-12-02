@@ -76,9 +76,9 @@ def test_flags_cross_bundle_path_that_resolves_only_at_repo_root(
     checker = _checker_module()
     _write_bundle(
         tmp_path,
-        "manifest-delegate",
-        "delegate",
-        "---\nname: delegate\ndescription: demo\n---\n"
+        "manifest-example",
+        "example",
+        "---\nname: example\ndescription: demo\n---\n"
         "Read `configs/claude/references/harness-routing.md`, never a raw model ID.\n",
     )
     (tmp_path / "configs/claude/references").mkdir(parents=True)

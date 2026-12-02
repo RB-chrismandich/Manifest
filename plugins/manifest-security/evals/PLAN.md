@@ -28,6 +28,9 @@ Run: `claude plugin eval . --ablation with-without --judge-model opus` (headline
 | stf-06-neg-no-candidates (neg) | plain review, no candidate list | regex traversal · llm direct review · not_fired |
 
 ## 3. security-refute-findings — deprecated alias (240 s / 8 turns)
+
+Retired 2026-12-01 with its `srf-*` cases; kept here as the record of this run.
+
 | case | gate | graders |
 |---|---|---|
 | srf-01-frontend-gate-backend-enforced | frontend-only gate | llm refuted · regex backend (0.5) |

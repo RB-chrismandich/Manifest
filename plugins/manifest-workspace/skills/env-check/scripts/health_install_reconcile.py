@@ -231,7 +231,6 @@ class _InstallPlan:
     wrapper_payload: bytes
     scheduler: _Scheduler
     executables: Mapping[str, str]
-    hook_hashes: Mapping[str, str]
     settings_target: Path
     updated_settings: dict
     snapshots: Sequence[FileSnapshot]
@@ -262,7 +261,6 @@ def _build_receipt(plan: _InstallPlan) -> dict[str, object]:
             "command": str(plan.paths.wrapper.resolve(strict=False)),
             "timeout": SESSION_TIMEOUT_SECONDS,
         },
-        "hook_hashes": dict(sorted(plan.hook_hashes.items())),
     }
     if plan.scheduler.kind == "launchd":
         receipt["launchd_plist"] = _owned_row(

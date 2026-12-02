@@ -223,7 +223,7 @@ def converged_home() -> NativeConvergence:
     )
 
 
-def test_native_nine_installed_two_missing_converges_and_is_idempotent(
+def test_native_nine_installed_addon_missing_converges_and_is_idempotent(
     converged_home: NativeConvergence,
 ) -> None:
     after = _plugins(converged_home.home)
@@ -232,7 +232,8 @@ def test_native_nine_installed_two_missing_converges_and_is_idempotent(
         for row in after
         if row.get("pluginId", "").endswith("@manifest")
     }
-    assert "manifest-delegate@manifest" in manifest_ids
+    # manifest-delegate is retired, so convergence must not install it.
+    assert "manifest-delegate@manifest" not in manifest_ids
     assert converged_home.first_report["state"] == "READY"
     assert converged_home.second_report["state"] == "READY"
     assert converged_home.second_snapshot == converged_home.first_snapshot

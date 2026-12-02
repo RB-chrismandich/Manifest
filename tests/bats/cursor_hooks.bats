@@ -100,12 +100,12 @@ print('ok')
     assert_failure
 }
 
-@test "UserPromptSubmit's token-conserve echo has no beforeSubmitPrompt entry (excluded, unverified output contract)" {
+@test "UserPromptSubmit's token-economy echo has no beforeSubmitPrompt entry (excluded, unverified output contract)" {
     run python3 -c "
 import json
 d = json.load(open('$HOOKS_JSON'))
 for e in d.get('hooks', {}).get('beforeSubmitPrompt', []):
-    assert 'token-conserve' not in e.get('command', ''), 'plain echo shipped verbatim — see design spec section 5'
+    assert 'token-economy' not in e.get('command', ''), 'plain echo shipped verbatim — see design spec section 5'
 print('ok')
 "
     assert_success

@@ -14,7 +14,6 @@ from health_report_common import *  # noqa: F403
 from health_report_inspect import _inspect_installation, _inspect_pins, _inspect_receipt
 from health_report_sanitize import (
     _extract_version,
-    _sanitize_hook,
     _sanitize_inventory,
     _sanitize_mcp,
     _status_for_harness,
@@ -117,24 +116,6 @@ def _plan_mcp_observations(
         observations.append(
             Observation(f"mcp:{harness}", "mcp", harness, tuple(arguments), 20.0)
         )
-    if "claude" in requested:
-        observations.append(
-            Observation(
-                "hooks",
-                "hooks",
-                "claude",
-                (
-                    python,
-                    str(runtime_dir / "hook_smoke.py"),
-                    "--json",
-                    "--state-dir",
-                    str(_state_home(environment) / "manifest/health"),
-                    "--timeout-seconds",
-                    "30",
-                ),
-                30.0,
-            )
-        )
     return observations
 
 
@@ -197,7 +178,6 @@ def _plan_observations(
 def _sanitize_stages(
     requested: Sequence[str],
     results: dict[str, CommandResult],
-    installation: dict[str, Any] | None,
     receipt: dict[str, Any] | None,
     coordinator_names: list[str],
     findings: list[dict[str, str]],
@@ -211,12 +191,9 @@ def _sanitize_stages(
         else:
             mcp[harness] = _sanitize_mcp(result, harness, findings)
 
-    if "claude" in requested:
-        hook_result = results.get("hooks", CommandResult("unavailable"))
-        baseline_hashes = installation.get("hook_hashes") if installation else None
-        hooks = _sanitize_hook(hook_result, baseline_hashes, findings)
-    else:
-        hooks = {"status": "not_applicable", "hashes": {}, "checks": [], "findings": []}
+    # The Stop-hook smoke covered manifest-delegate, which is retired; the
+    # section stays in the report schema so existing readers keep working.
+    hooks = {"status": "not_applicable", "hashes": {}, "checks": [], "findings": []}
 
     inventories = (
         _sanitize_inventory(
@@ -333,7 +310,7 @@ def collect_report(
     observation_deadline = started + OBSERVATION_SECONDS
     now = clock()
     findings: list[dict[str, str]] = []
-    installation, source_root, executables = _inspect_installation(
+    _installation, source_root, executables = _inspect_installation(
         environment, runtime_dir, findings
     )
     pins, pin_values = _inspect_pins(environment, package_version, findings)
@@ -353,7 +330,7 @@ def collect_report(
         observations, observation_deadline, monotonic, runner, environment
     )
     mcp, hooks, inventories = _sanitize_stages(
-        requested, results, installation, receipt, coordinator_names, findings
+        requested, results, receipt, coordinator_names, findings
     )
     harness_summary = _summarize_harnesses(
         requested, receipt, results, inventories, pin_values, findings
