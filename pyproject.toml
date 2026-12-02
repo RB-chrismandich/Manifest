@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Bootstrap-free installer for Manifest agent plugin bundles"
 requires-python = ">=3.11"
 dependencies = [
-    "click>=8.1,<9",
+    "click>=8.5.1,<9",
     "jsonschema>=4.23,<5",
     "pyyaml>=6.0.1,<7",
 ]
