@@ -252,7 +252,7 @@ def materialize(
             if digest is None:
                 raise NpmCacheError("node-cache: npm ci produced an empty cache index")
             if expected_digest is not None and digest != expected_digest:
-                raise NpmCacheError("node-cache: digest mismatch")
+                raise NpmCacheError(f"node-cache: digest mismatch (built {digest})")
             if publish:
                 transaction.commit()
     except (OSError, ValueError) as error:

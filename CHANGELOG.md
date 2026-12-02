@@ -2,6 +2,48 @@
 
 ## Unreleased
 
+- Add `manifest board`, a Todoist kanban view of agent work. Agents record
+  state with `manifest board report` (local ledger, no network);
+  `manifest board sync` mirrors items onto one
+  board project per workstream (Dev fleet, Admin assistant, Projects, Wishlist,
+  Research desk, Family and home, Maker builds, ReefBytes ops) under a single
+  `Agents` root, with four columns (Up next, Working, Needs you, Done), a
+  `blocked` label, and labels for device and harness. Setup saves one
+  "Agents: Needs you" filter across all boards, and Done cards are checked off
+  after 24 hours. Moves, completions, and comments (`/cancel`, `/archive`,
+  `/move-on`, `/review <harness>`, `/retry`, `/pause`, or free-text steering)
+  come back as directives agents read from `manifest board inbox`. Putting the
+  `agent` label on a task in your own projects hands it off: it gets a card,
+  your `waiting` label, and is checked off when the card reaches Done.
+  `manifest board scan` lets a daily agent suggest which of your own tasks it
+  could finish (a `could-agent` label and one comment; nothing is handed off
+  until you swap it for `agent`). Sync reads Todoist before writing, scopes
+  every write to the card's live project, and saves the ledger after each
+  remote write so a failed run never duplicates cards or strands a handoff.
+  Setup and sync have plan/dry-run modes; outside the board root only
+  handed-off and suggested tasks are read or changed. See `docs/BOARD.md`.
+  Agents connect through `manifest board hook <client> <event>` for Claude
+  Code, Codex, Gemini CLI and Antigravity (`hooks show` prints each config;
+  OMP gets an unverified extension template), with one session id per card,
+  directives routed to the owning session, redelivery, a spool for busy
+  ledgers, and logged acks. Comment commands count only from the token's owner
+  or `control.authorized_users`, and Manifest posts a receipt saying what will
+  happen. `schedule install --apply` adds a systemd or launchd sync job that
+  never overlaps; `claim`/`release`/`queue` let one device take a handoff.
+  `/review <harness>` is only queued for that harness; Manifest launches no
+  reviewer and does not read delegate job files.
+  Chat clients such as ChatGPT and Claude.ai steer through Todoist's own
+  connector by commenting on cards; Manifest hosts nothing. `manifest board
+  smoke --apply` runs a live check in a throwaway project and deletes it. See
+  `docs/BOARD_AGENTS.md` for the compatibility matrix. GTD handoff intake now
+  needs `handoff.device` set to the one device that takes new handoffs.
+  Todoist is the board's record: each card's description carries the whole
+  item in a footer, handoffs are recorded as comments on your task, and the
+  scan's history is kept on one "Manifest scan log" task. Each device keeps
+  only the hook queue, its inbox and acks, the last-write checkpoint and the
+  token, and rebuilds the rest from Todoist; an existing ledger migrates on
+  first read. This has run only against a fake Todoist client so far.
+
 - Bump the eight domain bundles from 0.8.0 to 0.9.0 (minor: skills were
   removed), so the release workflow publishes the skill and `manifest-delegate`
   retirements. The ADHD addon stays at 0.2.8.

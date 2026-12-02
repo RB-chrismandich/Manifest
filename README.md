@@ -122,6 +122,7 @@ Case-level failures and the code-quality grader disagreement remain visible; the
 | [Project Structure](docs/PROJECT_STRUCTURE.md) | Where does everything live in this repo? |
 | [Testing](docs/TESTING.md) | How do I run the test suites? |
 | [Model Policy](docs/MODEL-POLICY.md) | Which model runs a session, sub-agent, or turn? |
+| [Agent board](docs/BOARD.md) | How do I see and steer my agents from Todoist? |
 | [Full docs index](docs/README.md) | Everything else. |
 
 ## License
