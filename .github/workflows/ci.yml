@@ -621,10 +621,10 @@ jobs:
           - platform: linux-arm64
             label: Linux arm64
             runner: '"ubuntu-24.04-arm"'
+          # Pinned like arm64: the locked Python provider is Ubuntu 24.04's
+          # system CPython, and ubuntu-latest now ships a different one.
           - platform: linux-x64
             label: Linux x64
-            # Pinned like arm64: the locked Python provider is Ubuntu 24.04's
-            # system CPython, and ubuntu-latest now ships a different one.
             runner: '"ubuntu-24.04"'
     runs-on: ${{ fromJSON(matrix.runner) }}
     steps:
@@ -741,6 +741,11 @@ jobs:
               if bundle in by_bundle:
                   raise SystemExit("missing/extra/duplicate attestation outcomes")
               by_bundle[bundle] = outcome
+          # Echo every outcome so the log alone says what each bundle observed.
+          for bundle, outcome in sorted(by_bundle.items()):
+              shown = {key: outcome.get(key) for key in ("status", "digest", "provider")}
+              shown["reason"] = str(outcome.get("reason", ""))[:400]
+              print(json.dumps({"bundle": bundle, **shown}, sort_keys=True))
           expected = set(expected_unpinned) | expected_complete
           if set(by_bundle) != expected:
               raise SystemExit("missing/extra/duplicate attestation outcomes")
