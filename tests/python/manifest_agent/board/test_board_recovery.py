@@ -9,9 +9,10 @@ from click.testing import CliRunner
 
 import manifest_agent.board.cli as board_cli
 from manifest_agent.board.config import load_config
-from manifest_agent.board.ledger import Ledger
+from manifest_agent.board.ledger import Ledger, LedgerState
 from manifest_agent.board.model import Step
 from manifest_agent.board.structure import load_layout
+from manifest_agent.board.sync import BoardSync
 from manifest_agent.board.todoist import TodoistError
 from manifest_agent.cli import cli
 
@@ -195,3 +196,56 @@ def test_save_outside_a_transaction_is_refused(xdg):
 
     with pytest.raises(RuntimeError):
         Ledger().save(LedgerState())
+
+
+# -- a session that resumes after its Done card was tidied away ----------------
+
+DAY = 24 * 3600
+
+
+def _session_report(state, step):
+    state.queue["session-1"] = {
+        "title": "Fix login redirect",
+        "workstream": "dev",
+        "device": "Mac Studio",
+        "harness": "Claude Code",
+        "step": step.value,
+    }
+
+
+@pytest.mark.parametrize("tidied_by", ["archive", "human"])
+def test_a_resumed_session_gets_a_new_card_after_its_done_card_closes(
+    fake, config, layout, tidied_by
+):
+    engine, state = BoardSync(fake, config, layout), LedgerState()
+    _session_report(state, Step.DONE)
+    engine.push(state, now=0.0)
+    first = state.written["session-1"].task_id
+    if tidied_by == "archive":
+        engine.archive_done(state, now=2 * DAY)
+    else:  # checked off in Done by a person, or by another device's archive
+        fake.objects["tasks"][first]["checked"] = True
+        engine.pull(state, now=2 * DAY)
+    assert state.written["session-1"].archived
+
+    _session_report(state, Step.DONE)  # a late Done report revives nothing
+    assert engine.push(state, now=3 * DAY).created == []
+    _session_report(state, Step.WORKING)  # the session resumed
+    assert engine.push(state, now=3 * DAY).created == ["session-1"]
+
+    second = state.written["session-1"].task_id
+    assert second != first and not fake.objects["tasks"][second]["checked"]
+
+
+def test_a_card_removed_before_done_stays_gone_when_its_session_resumes(
+    fake, config, layout
+):
+    engine, state = BoardSync(fake, config, layout), LedgerState()
+    _session_report(state, Step.WORKING)
+    engine.push(state, now=0.0)
+    fake.objects["tasks"][state.written["session-1"].task_id]["checked"] = True
+    engine.pull(state, now=1.0)
+
+    _session_report(state, Step.WORKING)
+    assert engine.push(state, now=2.0).created == []
+    assert "session-1" not in state.queue

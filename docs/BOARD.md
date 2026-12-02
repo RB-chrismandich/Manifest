@@ -64,7 +64,8 @@ inside a column never moves the card.
 **Done cards hide themselves**: a card that has sat in Done for 24 hours is
 checked off on the next sync, so boards stay short. Change it with
 `done_archive_hours` (0 keeps them). Manifest's own check-off never reaches the
-agent as an archive request.
+agent as an archive request. A session that resumes after its Done card was
+checked off (by Manifest or by you) gets a new card.
 
 Other views are ordinary Todoist filters, for example
 `##Agents & @harness-codex` or `##Agents & @device-mac-studio & @blocked`.
@@ -109,7 +110,8 @@ safely:
   takes each and nothing is shown again after an ack;
 - **the last-write checkpoint**: which card each item was last written to, so
   a sync that stopped halfway finishes without duplicating cards, and a card
-  you checked off is never brought back;
+  you checked off is never brought back (a resumed session whose card was
+  checked off from Done gets a new one instead);
 - **the token**, in its own file (see [Credentials](#credentials)).
 
 If you delete the ledger, the next sync finds this device's cards by their
@@ -186,7 +188,11 @@ agent. On the next sync Manifest:
 3. adds your `waiting` label to the task, so it shows in your Waiting for list.
 
 When the card reaches **Done** (the agent reports done, or you drag it there),
-your task is checked off. If the card is checked off or deleted before Done,
+your task is checked off. For a recurring task that is one occurrence:
+Manifest adds a `[manifest] handoff done` comment naming its due date, checks
+it off once, and removes the labels it added and the `agent` label, so the next
+occurrence stays yours until you hand it over again. If the card is checked off
+or deleted before Done,
 the task comes back to you: Manifest adds a `[manifest] handoff returned`
 comment and removes the labels it added and the `agent` label. If you check off
 or delete your task first, Manifest checks off the card with a note, and the

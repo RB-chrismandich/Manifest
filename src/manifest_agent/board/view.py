@@ -176,13 +176,58 @@ def known_authors(view: BoardView) -> frozenset[str]:
     return view._protocol
 
 
-def user_task_open(client: TodoistClient, card: Card) -> bool:
-    """A handoff whose own task is still open: the handoff closes that first."""
+def user_task_open(view: BoardView, card: Card) -> bool:
+    """A handoff whose own task is still open: the handoff closes that first.
+
+    A recurring task stays open after its occurrence is checked off, so once
+    the handoff has settled it (a ``handoff done`` note) it no longer counts.
+    """
     kind, _, ref = card.source.partition(" ")
     if kind != "gtd" or not ref:
         return False
-    task = client.get_task(ref)
-    return bool(task) and not task.get("checked") and not task.get("is_deleted")
+    task = view.client.get_task(ref)
+    if not task or task.get("checked") or task.get("is_deleted"):
+        return False
+    if not is_recurring(task):
+        return True
+    return (
+        handoff_record(view.client, view.config, ref, known_authors(view))[0] != "done"
+    )
+
+
+def is_recurring(task: dict) -> bool:
+    return bool((task.get("due") or {}).get("is_recurring"))
+
+
+HANDOFF_ADDED = " · added labels: "
+
+
+def handoff_record(
+    client: TodoistClient, config: BoardConfig, task_id: str, authors: frozenset[str]
+) -> tuple[str, list[str]]:
+    """The latest handoff note on the task: ("open"|"returned"|"done"|"", labels).
+
+    Only notes from ``authors`` count: anyone sharing the project could type
+    the marker.
+    """
+    prefix = f"{config.bot_marker} handoff"
+    found = client.list_objects("comments", {"task_id": task_id})
+    comments = sorted(
+        enumerate(remote.from_authors(found, authors)),
+        key=lambda pair: (str(pair[1].get("posted_at") or ""), pair[0]),
+    )
+    state, labels = "", []
+    for _index, comment in comments:
+        content = str(comment.get("content") or "")
+        if content.startswith(f"{prefix} returned"):
+            state = "returned"
+        elif content.startswith(f"{prefix} done"):
+            state = "done"
+        elif content.startswith(f"{prefix}:"):
+            added = content.partition(HANDOFF_ADDED)[2].strip()
+            state = "open"
+            labels = [] if added in {"", "none"} else added.split(", ")
+    return state, labels
 
 
 def allowed_authors(client: TodoistClient, config: BoardConfig) -> frozenset[str]:

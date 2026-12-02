@@ -122,6 +122,15 @@ def stop_directive(
     return None
 
 
+def harness_stopped(state: LedgerState, harness: str) -> bool:
+    """True when any session of this harness has a pending cancel or pause."""
+    for directive in state.inbox:
+        owner = owner_of(state, directive)
+        if directive.action in STOP_ACTIONS and owner and owner.harness == harness:
+            return True
+    return False
+
+
 def render(directives: list[Directive]) -> str:
     """Context text for an agent: what was asked, and how to acknowledge it."""
     if not directives:

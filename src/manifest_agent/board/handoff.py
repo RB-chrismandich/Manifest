@@ -6,7 +6,9 @@ Putting the board's agent label on any task outside the board hands it over:
             handoff`` comment on the task records which labels Manifest
             adds, and the waiting label is added so the task shows in the
             user's Waiting for.
-* reconcile when the card reaches Done the task is checked off; when the card
+* reconcile when the card reaches Done the task is checked off (a recurring
+            task: its one occurrence, with a ``handoff done`` note, and the
+            labels come off, so it is not closed again); when the card
             leaves the board before Done (cancelled or checked off), the task
             is handed back: the labels Manifest added, and the agent label,
             come off, and a ``[manifest] handoff returned`` comment closes the
@@ -37,7 +39,14 @@ from manifest_agent.board.remote import Card
 from manifest_agent.board.structure import Layout, ensure_labels
 from manifest_agent.board.sync import BoardSync, SyncReport, no_checkpoint
 from manifest_agent.board.todoist import TodoistClient
-from manifest_agent.board.view import known_authors
+from manifest_agent.board.view import (
+    HANDOFF_ADDED as _ADDED,
+)
+from manifest_agent.board.view import (
+    handoff_record,
+    is_recurring,
+    known_authors,
+)
 
 ITEM_PREFIX = "gtd-"
 # Two devices that both take new handoffs can each queue a card for the same
@@ -48,7 +57,6 @@ NO_INTAKE_DEVICE = (
     "device that takes new handoffs"
 )
 _TITLE_LIMIT = 120
-_ADDED = " · added labels: "
 
 
 class GtdHandoff:
@@ -209,7 +217,11 @@ class GtdHandoff:
                 self.checkpoint()
             return
         if card.step == Step.DONE.value:
-            self.client.set_task_completed(ref, True)
+            if is_recurring(task):
+                if not _close_occurrence(self, task, card):
+                    return
+            else:
+                self.client.set_task_completed(ref, True)
             report.gtd_closed.append(card.item_id)
             self.checkpoint()
             return
@@ -234,30 +246,44 @@ class GtdHandoff:
         )
 
 
-def handoff_record(
-    client: TodoistClient, config: BoardConfig, task_id: str, authors: frozenset[str]
-) -> tuple[str, list[str]]:
-    """The latest handoff note on the task: ("open"|"returned"|"", labels).
+def _close_occurrence(handoff: GtdHandoff, task: dict, card: Card) -> bool:
+    """Check off a recurring task's one occurrence; True when this call did.
 
-    Only notes from ``authors`` count: anyone sharing the project could type
-    the marker.
+    Closing a recurring task schedules its next occurrence and leaves it
+    open. So a ``handoff done`` note naming the occurrence's due date goes on
+    first, the occurrence is closed only while it is still the one due, and
+    the labels come off: later syncs see the handoff settled.
     """
-    prefix = f"{config.bot_marker} handoff"
-    found = client.list_objects("comments", {"task_id": task_id})
-    comments = sorted(
-        enumerate(remote.from_authors(found, authors)),
-        key=lambda pair: (str(pair[1].get("posted_at") or ""), pair[0]),
-    )
-    state, labels = "", []
-    for _index, comment in comments:
+    ref, config = str(task["id"]), handoff.config
+    due = str((task.get("due") or {}).get("date") or "")
+    record, added = handoff._record(ref)
+    if record != "done":
+        body = f"{config.bot_marker} handoff done: {card.item_id} finished the "
+        body += (
+            f"occurrence due {due}, so it is checked off and the task is yours again."
+        )
+        handoff.client.create_object("comments", {"task_id": ref, "content": body})
+    closing = _done_due(handoff, ref) == due
+    if closing:
+        handoff.client.set_task_completed(ref, True)
+    if closing or {*added, config.agent_label} & set(task.get("labels") or []):
+        handoff._hand_back(task, added, note=False)
+    return closing
+
+
+def _done_due(handoff: GtdHandoff, task_id: str) -> str | None:
+    """The due date named by the latest ``handoff done`` note, if any."""
+    prefix = f"{handoff.config.bot_marker} handoff done: "
+    found = handoff.client.list_objects("comments", {"task_id": task_id})
+    mine = remote.from_authors(found, known_authors(handoff.engine))
+    due = None
+    for _index, comment in sorted(
+        enumerate(mine), key=lambda pair: (str(pair[1].get("posted_at") or ""), pair[0])
+    ):
         content = str(comment.get("content") or "")
-        if content.startswith(f"{prefix} returned"):
-            state = "returned"
-        elif content.startswith(f"{prefix}:"):
-            added = content.partition(_ADDED)[2].strip()
-            state = "open"
-            labels = [] if added in {"", "none"} else added.split(", ")
-    return state, labels
+        if content.startswith(prefix) and " due " in content:
+            due = content.partition(" due ")[2].partition(",")[0]
+    return due
 
 
 def _fields(config: BoardConfig, task: dict, projects: dict[str, dict]) -> dict:

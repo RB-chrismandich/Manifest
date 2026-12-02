@@ -13,6 +13,8 @@ Each supported client's documented hook events map onto four board events:
 Only events in :data:`CLIENTS` are wired; nothing is emulated for a client
 that does not document it. A hook never breaks its harness: every failure
 exits 0 with the client's neutral reply, and a busy ledger spools the write.
+The one exception is ``tool``: a tool call the hook cannot check is refused
+while any stop for the harness is pending, or when pending stops can't be read.
 Directive text comes from Todoist comments and is framed as data.
 """
 
@@ -23,6 +25,7 @@ import os
 import shlex
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -41,10 +44,12 @@ from manifest_agent.board.routing import (
     due,
     fit,
     for_session,
+    harness_stopped,
     mark_delivered,
     owner_of,
     stop_directive,
 )
+from manifest_agent.hooks.core import safe_reason
 
 CONTEXT_CAP = 9000  # Claude Code caps injected context at 10,000 characters
 STDIN_SECONDS = 5.0
@@ -226,11 +231,14 @@ def _tool_reply(
     pending = {d.directive_id for d in for_session(state, spec.harness, session)}
     if is_ack_command(payload, pending):
         return None
-    reason = (
+    return _deny(
         f"Stopped from the Todoist agent board ({directive.action.value}, "
         f"{directive.directive_id}). Do not continue the task. Tell the user, "
         f"then run: manifest board ack {shlex.quote(directive.directive_id)}"
     )
+
+
+def _deny(reason: str) -> dict:
     return {
         "hookSpecificOutput": {
             "hookEventName": "PreToolUse",
@@ -238,6 +246,34 @@ def _tool_reply(
             "permissionDecisionReason": reason,
         }
     }
+
+
+def unchecked_tool_reply(
+    client: str, ledger: Ledger, load_config: Callable[[], BoardConfig], why: str
+) -> dict | None:
+    """Fail closed for a tool call the hook could not check (``why``).
+
+    The session is unknown, so any pending stop for the harness refuses it,
+    and so does a ledger that can't be read. With nothing pending it is
+    allowed, so a large payload alone never blocks work.
+    """
+    harness = CLIENTS[client].harness
+    try:
+        stopped = harness_stopped(preview(ledger, load_config()), harness)
+    except Exception as error:  # any failure here must refuse, not allow
+        return _deny(
+            "The Todoist agent board hook could not read its state "
+            f"({why}; {safe_reason(error)}), so it cannot rule out a pending "
+            "/cancel or /pause. Tell the user; fix the board config or remove "
+            "the hook to continue."
+        )
+    if not stopped:
+        return None
+    return _deny(
+        f"A /cancel or /pause from the Todoist agent board is pending for a "
+        f"{harness} session, and this tool call could not be checked ({why}). "
+        "Do not continue the task. Tell the user, then run: manifest board inbox"
+    )
 
 
 def reply_for(spec: ClientSpec, native: str, event: str, context: str) -> dict | None:

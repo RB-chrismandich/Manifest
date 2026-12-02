@@ -107,4 +107,9 @@ class FakeTodoist:
 
     def set_task_completed(self, task_id: str, completed: bool) -> None:
         self.calls.append(("complete" if completed else "reopen", task_id))
-        self.objects["tasks"][task_id]["checked"] = completed
+        task = self.objects["tasks"][task_id]
+        due = task.get("due") or {}
+        if completed and due.get("is_recurring"):  # Todoist schedules the next one
+            task["due"] = {**due, "date": f"{due['date']}+"}
+            return
+        task["checked"] = completed

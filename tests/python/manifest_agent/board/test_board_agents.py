@@ -154,6 +154,36 @@ def test_pre_tool_use_refuses_while_a_cancel_is_pending(xdg):
     assert _hook("claude-code", "PreToolUse", payload) is None
 
 
+def _stop_session(session="s"):
+    _hook("claude-code", "SessionStart", {"session_id": session})
+    _queue(session_item_id("claude-code", "Mac Studio", session), Action.CANCEL)
+
+
+def _decision(out):
+    return json.loads(out)["hookSpecificOutput"]["permissionDecision"]
+
+
+def test_an_oversized_tool_payload_is_refused_while_a_stop_is_pending(run):
+    huge = json.dumps({"session_id": "s", "tool_input": {"content": "x" * 300_000}})
+    assert run("hook", "claude-code", "PreToolUse", stdin=huge) == ""  # nothing pending
+    _stop_session()
+    assert _decision(run("hook", "claude-code", "PreToolUse", stdin=huge)) == "deny"
+    assert (
+        _decision(run("hook", "claude-code", "PreToolUse", stdin="not json")) == "deny"
+    )
+
+
+def test_a_tool_call_is_refused_when_the_stop_state_cannot_be_read(run, monkeypatch):
+    _stop_session()
+    monkeypatch.setattr(
+        Ledger, "read", lambda self: (_ for _ in ()).throw(OSError("x"))
+    )
+    out = run(
+        "hook", "claude-code", "PreToolUse", stdin=json.dumps({"session_id": "s"})
+    )
+    assert _decision(out) == "deny"
+
+
 def test_hook_command_never_fails_its_harness(run):
     assert run("hook", "codex", "Stop", stdin="not json") == "{}"
     assert run("hook", "claude-code", "Stop", stdin="{}") == ""  # no session id

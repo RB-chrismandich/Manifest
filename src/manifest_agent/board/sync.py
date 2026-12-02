@@ -170,10 +170,9 @@ class BoardSync(BoardView):
         report: SyncReport,
     ) -> tuple[str, WorkItem, Card | None] | None:
         """What to write for one queued report, or None to leave it for now."""
+        if _closed(state, item_id, fields):
+            return None  # the card was closed; never revive it
         link = state.written.get(item_id)
-        if link is not None and link.retired:
-            state.queue.pop(item_id, None)  # the card was closed; never revive it
-            return None
         if link is not None:
             card = self._card(link.task_id)
             if card is None:
@@ -280,9 +279,7 @@ class BoardSync(BoardView):
         tasks = self._active_tasks()
         for item_id, link in list(state.written.items()):
             if not link.retired and link.task_id not in tasks:
-                _add(
-                    state, report, _pull_gone(self.client, state, item_id, link, stamp)
-                )
+                _add(state, report, _pull_gone(self, state, item_id, link, stamp))
         live: set[str] = set()
         for card in self._cards():
             if not self._mine(state, card):
@@ -348,7 +345,7 @@ class BoardSync(BoardView):
             in_done = card.step == Step.DONE.value
             if not in_done or seen is None or seen.step is not Step.DONE:
                 continue
-            if stamp - seen.at < hours * 3600 or user_task_open(self.client, card):
+            if stamp - seen.at < hours * 3600 or user_task_open(self, card):
                 continue
             live = self._recheck(card.task_id)
             if live is None or (
@@ -358,7 +355,7 @@ class BoardSync(BoardView):
             self.client.set_task_completed(card.task_id, True)
             self._active_tasks().pop(card.task_id, None)
             state.written.setdefault(card.item_id, Written(card.task_id))
-            state.retire(card.item_id, stamp)
+            state.retire(card.item_id, stamp, archived=True)
             report.archived.append(card.item_id)
             self.checkpoint()
         return report
@@ -369,18 +366,39 @@ def _add(state: LedgerState, report: SyncReport, found: Directive) -> None:
         report.directives.append(found)
 
 
+def _closed(state: LedgerState, item_id: str, fields: dict[str, Any]) -> bool:
+    """True when the item's card was closed for good (its report is dropped).
+
+    A card checked off from Done is the exception: a report that puts its
+    session back to work forgets the old card, so the next push makes a new one.
+    """
+    link = state.written.get(item_id)
+    if link is None or not link.retired:
+        return False
+    if link.archived and str(fields.get("step") or "done") != Step.DONE.value:
+        del state.written[item_id]
+        return False
+    state.queue.pop(item_id, None)
+    return True
+
+
 def _pull_gone(
-    client: TodoistClient, state: LedgerState, item_id: str, link: Written, now: float
+    sync: BoardSync, state: LedgerState, item_id: str, link: Written, now: float
 ) -> Directive:
-    """Retire an item whose card left the board; it is never written again."""
-    task = client.get_task(link.task_id)
+    """Retire an item whose card left the board; it is never written again,
+    unless it was checked off from Done and its session resumes."""
+    task = sync.client.get_task(link.task_id)
     if task is None or task.get("is_deleted"):
         origin = "delete"
     elif task.get("checked"):
         origin = "complete"
     else:  # moved into a project outside the board: the user took it over
         origin = "moved"
-    state.retire(item_id, now)
+    tidied = (
+        origin == "complete"
+        and sync.layout.step_of(str(task.get("section_id") or "")) is Step.DONE
+    )
+    state.retire(item_id, now, archived=tidied)
     found = directives.from_removal(item_id, origin, now, link.task_id)
     return _addressed(found, link.task_id, link.harness, link.session)
 

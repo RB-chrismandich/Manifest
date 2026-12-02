@@ -154,6 +154,25 @@ def test_agent_done_checks_off_your_task(parts, fake, home):
     assert _cycle(handoff, engine, state).gtd_closed == []
 
 
+def test_a_recurring_task_is_closed_once_per_handoff(parts, fake, home):
+    handoff, engine, state = parts
+    task = _gtd_task(fake, home)
+    task["due"] = {"date": "2026-12-04", "is_recurring": True}
+    _cycle(handoff, engine, state)
+    item_id = f"gtd-{task['id']}"
+    state.queue[item_id] = {"step": Step.DONE.value}
+
+    assert _cycle(handoff, engine, state).gtd_closed == [item_id]
+    for _ in range(3):
+        assert _cycle(handoff, engine, state, now=10.0**6).gtd_closed == []
+
+    assert fake.calls.count(("complete", task["id"])) == 1
+    assert task["due"]["date"] == "2026-12-04+" and task["checked"] is False
+    assert task["labels"] == ["next"]  # handed back: agent and waiting are off
+    assert _comments(fake, task["id"])[-1].startswith("[manifest] handoff done: ")
+    assert state.written[item_id].retired  # the Done card still archives
+
+
 def test_dragging_the_card_to_done_also_closes_it(parts, fake, home, layout):
     handoff, engine, state = parts
     task = _gtd_task(fake, home)

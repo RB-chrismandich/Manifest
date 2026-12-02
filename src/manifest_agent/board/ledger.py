@@ -62,6 +62,9 @@ class Written:
     session: str | None = None
     retired: bool = False  # checked off, deleted or moved out: never rewritten
     at: float = 0.0
+    # retired by checking it off from Done (tidied, not removed): a session
+    # that resumes after that may start a new card
+    archived: bool = False
     # column Manifest is moving the card to; a card found there was not
     # dragged by a person, even if the footer's seen line was not updated yet
     expect: str = ""
@@ -124,11 +127,11 @@ class LedgerState:
         link = self.written.get(item_id)
         return link if link is not None and not link.retired else None
 
-    def retire(self, item_id: str, at: float) -> None:
+    def retire(self, item_id: str, at: float, archived: bool = False) -> None:
         """Remember that the item's card left the board; keep the newest few."""
         link = self.written.get(item_id)
         if link is not None:
-            link.retired, link.at = True, at
+            link.retired, link.at, link.archived = True, at, archived
         retired = sorted(
             (key for key, value in self.written.items() if value.retired),
             key=lambda key: self.written[key].at,

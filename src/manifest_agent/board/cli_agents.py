@@ -14,7 +14,13 @@ import click
 
 from manifest_agent.board import hookconfig, remote, schedule
 from manifest_agent.board.config import BoardConfig, load_config
-from manifest_agent.board.hookio import CLIENTS, emit, handle, neutral_reply
+from manifest_agent.board.hookio import (
+    CLIENTS,
+    emit,
+    handle,
+    neutral_reply,
+    unchecked_tool_reply,
+)
 from manifest_agent.board.ledger import Ledger, LedgerState, Written
 from manifest_agent.board.locking import LockBusy
 from manifest_agent.board.model import Step
@@ -49,7 +55,8 @@ def hook(client: str, event: str) -> None:
     """Run as a lifecycle hook for CLIENT (reads the event JSON on stdin).
 
     Never fails its harness: errors go to stderr and the client's neutral
-    reply is printed.
+    reply is printed. A tool call it could not check is refused while a stop
+    may be pending.
     """
     try:
         if event not in CLIENTS[client].events:
@@ -58,8 +65,12 @@ def hook(client: str, event: str) -> None:
         payload = parse_event_object(read_bounded_stdin(sys.stdin.buffer, deadline))
         reply = handle(client, event, payload, Ledger(), load_config())
     except _HOOK_FAILURES as error:
-        click.echo(f"manifest board hook: {safe_reason(error)}", err=True)
-        reply = neutral_reply(client, event)
+        why = safe_reason(error)
+        click.echo(f"manifest board hook: {why}", err=True)
+        if CLIENTS[client].events.get(event) == "tool":
+            reply = unchecked_tool_reply(client, Ledger(), load_config, why)
+        else:
+            reply = neutral_reply(client, event)
     emit(reply)
 
 

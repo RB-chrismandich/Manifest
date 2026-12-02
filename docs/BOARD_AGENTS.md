@@ -99,7 +99,9 @@ shell `PATH`. Each hook runs `manifest board hook <client> <event>`, which:
 - injects directives addressed to this session, framed as board data rather
   than instructions, ending with the `manifest board ack` command to run;
 - never fails its harness: errors go to stderr and the client's neutral reply
-  is printed.
+  is printed. The exception is a Claude Code tool call the hook could not
+  check (for example a payload over 256 KiB): it is refused while any cancel or
+  pause for Claude Code is pending, or when the board state can't be read.
 
 Steps follow the session: start and prompt are Working, the end of a turn is
 Needs you, and session end is Done.
