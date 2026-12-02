@@ -352,7 +352,7 @@
           "url": "file://configs/claude/uv.lock",
           "sha256": "60c1b686ec17c4762d2a9616f6f6ca90d40cbce8f9cbad635fad3c70e734fae5",
           "project_sha256": "3e9dad689924bae0290509a9c0f56656b823ca812ba8b383b9a570ac618b6a1f",
-          "exe_sha256": "1f014fb4020bc5a97ee1e4f49e65e8a875ac3e271966bb00a8ceb142645d6918",
+          "exe_sha256": "b7e51f7e739ef992ad4ad54975fe80a9e97614d09d459c1a10e896b9073ca908",
           "python_provider": {
             "implementation": "cpython",
             "version": "3.12.3",
@@ -368,7 +368,7 @@
           "url": "file://configs/claude/uv.lock",
           "sha256": "60c1b686ec17c4762d2a9616f6f6ca90d40cbce8f9cbad635fad3c70e734fae5",
           "project_sha256": "3e9dad689924bae0290509a9c0f56656b823ca812ba8b383b9a570ac618b6a1f",
-          "exe_sha256": "1ca65efe76819d5ec251f211c08ce03339b19aad7328534b7f4bcde9e87a6c48",
+          "exe_sha256": "fa28f3587b2fc312d5c718e12b4a89f3c5d6cfe7e015194e7ff6c4feb73a16c5",
           "python_provider": {
             "implementation": "cpython",
             "version": "3.12.3",
