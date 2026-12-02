@@ -482,20 +482,6 @@ tool_policies:
 
     subagents: never
     subagent_rationale: Diagnoses one environment into a single summary table; sequential checks.
-  config-audit:
-    allowed:
-      - Read
-      - Glob
-      - Grep
-      - Bash      # stat, readlink, diff
-    forbidden:
-      - Write
-      - Edit      # Read-only diagnostic
-      - Task
-    validation_tier: 2
-
-    subagents: never
-    subagent_rationale: Single sequential audit collecting checks into one drift summary.
   token-conserve:
     allowed:
       - Read
@@ -596,14 +582,6 @@ tool_policies:
 
     subagents: conditional
     subagent_trigger: independent_units >= 3
-  token-benchmark:
-    allowed:
-      - Read
-      - Bash
-      - Write
-    description: "Token benchmark harness — runs Python scripts and reads/writes result files"
-    subagents: never
-    subagent_rationale: Single benchmark harness run via one script; provider sweep handled internally.
   a11y-audit:
     subagents: conditional
     subagent_trigger: target_files >= 3
@@ -812,9 +790,6 @@ tool_policies:
   ci-harden-workflow:
     subagents: never
     subagent_rationale: Builds/hardens one CI workflow via an ordered governance checklist.
-  security-refute-findings:
-    subagents: conditional
-    subagent_trigger: candidate_findings >= 3
   security-triage-findings:
     subagents: conditional
     subagent_trigger: candidate_findings >= 3
@@ -889,34 +864,6 @@ tool_policies:
   spec-amend:
     subagents: never
     subagent_rationale: Records gaps and lands one batch of in-place spec edits; single-target.
-  delegate:
-    allowed:
-      - Read
-      - Glob
-      - Grep
-      - Bash    # invokes codex/claude/antigravity CLIs, background jobs
-    forbidden:
-      - Write
-      - Edit    # delegation only; the delegate backend edits, not this skill
-      - Task
-    validation_tier: 2
-
-    subagents: never
-    subagent_rationale: Dispatches to one external CLI backend per invocation; no independent verification units to fan out.
-  delegate-setup:
-    allowed:
-      - Read
-      - Glob
-      - Grep
-      - Bash    # CLI auth/version checks for codex/claude/antigravity backends
-    forbidden:
-      - Write
-      - Edit
-      - Task
-    validation_tier: 2
-
-    subagents: never
-    subagent_rationale: One-time readiness check across backends; sequential probes, no fan-out.
 
 # Version-pinning rule set (consumed by scripts/version_pin.sh).
 # Maps file globs to an ecosystem and hash form. Notes on the fields:

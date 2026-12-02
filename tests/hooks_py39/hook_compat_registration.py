@@ -79,12 +79,6 @@ def verify_registrations():
 
 
 def _verify_special_registrations(settings):
-    stop = json.loads((ROOT / "plugins/manifest-delegate/hooks/hooks.json").read_text())
-    if command_entry("Stop", stop["hooks"]["Stop"], "stop_gate_hook.sh") != (
-        "Stop",
-        "",
-    ):
-        raise AssertionError("manifest-delegate Stop registration mismatch")
     checks = (
         ("lint_on_edit_hook.sh", None, ("Write|Edit",)),
         (

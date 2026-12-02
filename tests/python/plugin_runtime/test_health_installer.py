@@ -35,7 +35,6 @@ def _copy_health_source(repo_root: Path, destination: Path) -> Path:
         "plugins/manifest-workspace/skills/env-check/scripts/health_report_collect.py",
         "plugins/manifest-workspace/skills/env-check/scripts/health_report_common.py",
         "plugins/manifest-workspace/skills/env-check/scripts/health_report_inspect.py",
-        "configs/claude/scripts/hook_smoke_support.py",
         "plugins/manifest-workspace/skills/env-check/scripts/health_report_sanitize.py",
         "plugins/manifest-workspace/skills/env-check/scripts/health_install_files.py",
         "plugins/manifest-workspace/skills/env-check/scripts/health_install_reconcile.py",
@@ -46,13 +45,8 @@ def _copy_health_source(repo_root: Path, destination: Path) -> Path:
         "plugins/manifest-workspace/skills/env-check/scripts/mcp_health_report.py",
         "plugins/manifest-workspace/skills/env-check/scripts/mcp_health_runtime.py",
         "plugins/manifest-workspace/skills/env-check/scripts/install_health_reporting.py",
-        "configs/claude/scripts/hook_smoke.py",
         "configs/claude/scripts/mcp_health_check.sh",
         "configs/omp/extensions/manifest-health.ts",
-        "plugins/manifest-delegate/hooks/hooks.json",
-        "plugins/manifest-delegate/scripts/delegate.py",
-        "plugins/manifest-delegate/scripts/stop_gate_hook.py",
-        "plugins/manifest-delegate/scripts/stop_gate_hook.sh",
     )
     for relative in relative_sources:
         source = repo_root / relative
@@ -177,8 +171,6 @@ def _assert_installation_manifest(source_root: Path, env: dict[str, str]) -> Pat
         "health_install_reconcile.py",
         "health_install_scheduler.py",
         "health_install_scheduler_systemd.py",
-        "hook_smoke.py",
-        "hook_smoke_support.py",
         "mcp_health.py",
         "mcp_health_expectations.py",
         "mcp_health_report.py",

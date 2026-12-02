@@ -28,6 +28,9 @@ def test_every_ci_runner_is_hosted_including_dispatch_matrix() -> None:
         if name == "hooks-python39":
             # This hosted image supplies the required PATH-selected Python 3.9.
             allowed_runners += ("ubuntu-22.04",)
+        if name == "toolchain-attest-linux":
+            # This hosted image supplies the locked x64 Python provider.
+            allowed_runners += ("ubuntu-24.04",)
         for runner in runners:
             assert runner in allowed_runners, (
                 f"{name}: checkout-controlled code must use a hosted VM, got {runner!r}"

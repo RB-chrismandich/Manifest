@@ -88,10 +88,10 @@ def test_fresh_cli_preserves_component_and_typed_package_evidence(
         (
             NativeComponentInspection(
                 "skill",
-                "delegate",
+                "example-skill",
                 component,
                 "native-resolver",
-                "/native/delegate/SKILL.md" if component == "resolved" else None,
+                "/native/example-skill/SKILL.md" if component == "resolved" else None,
             ),
         ),
         "not-observed",
@@ -143,12 +143,12 @@ def test_unreadable_producer_does_not_fabricate_missing_packages():
     ],
 )
 def test_observed_package_drift_keeps_its_type(state, expected):
-    row = json.loads(json.dumps(asdict(package("manifest-delegate", state))))
+    row = json.loads(json.dumps(asdict(package("manifest-example-addon", state))))
     drift = reconciler._compare(
-        "omp", {"manifest-delegate"}, {"manifest-delegate": row}
+        "omp", {"manifest-example-addon"}, {"manifest-example-addon": row}
     )
     assert drift[0]["reason"].startswith(expected)
-    extra = reconciler._compare("omp", set(), {"manifest-delegate": row})
+    extra = reconciler._compare("omp", set(), {"manifest-example-addon": row})
     if state != "missing":
         assert extra
 
@@ -231,10 +231,10 @@ def test_malformed_native_package_field_never_converges(tmp_path, field, value):
         (
             NativeComponentInspection(
                 "skill",
-                "delegate",
+                "example-skill",
                 "resolved",
                 "native-resolver",
-                "/native/delegate/SKILL.md",
+                "/native/example-skill/SKILL.md",
             ),
         ),
         "not-observed",
@@ -375,10 +375,10 @@ def test_malformed_component_path_never_converges(tmp_path):
         (
             NativeComponentInspection(
                 "skill",
-                "delegate",
+                "example-skill",
                 "resolved",
                 "native-resolver",
-                "/native/delegate/SKILL.md",
+                "/native/example-skill/SKILL.md",
             ),
         ),
         "not-observed",

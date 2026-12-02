@@ -16,7 +16,7 @@
 #     gated but APM has not arrived yet); a bug at any other time, because the
 #     area silently stops updating and nothing says so.
 #
-# Read-only. Consumed by /env-check and /config-audit.
+# Read-only. Consumed by /env-check.
 set -euo pipefail
 
 err() { printf 'apm_ownership_report.sh: %s\n' "$*" >&2; }

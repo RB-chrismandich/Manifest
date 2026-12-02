@@ -117,8 +117,6 @@ def test_policy_codeowners_are_single_owner_without_placeholders() -> None:
         "/uv.lock",
         "/configs/claude/pyproject.toml",
         "/configs/claude/uv.lock",
-        "/plugins/manifest-delegate/pyproject.toml",
-        "/plugins/manifest-delegate/uv.lock",
         "/plugins/stitch-design/runtime/node/package.json",
         "/plugins/stitch-design/runtime/node/package-lock.json",
         "/.github/",
