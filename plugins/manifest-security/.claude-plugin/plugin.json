@@ -32,7 +32,6 @@
     "./skills/llm-audit-traversal",
     "./skills/mcp-audit",
     "./skills/security-harden-proxy",
-    "./skills/security-refute-findings",
     "./skills/security-review-diff",
     "./skills/security-triage-findings"
   ],

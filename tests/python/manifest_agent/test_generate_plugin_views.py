@@ -185,7 +185,7 @@ def test_antigravity_projection_states_antigravity_reasons(
 def test_workspace_token_economy_guidance_reaches_every_harness_or_records_blocker(
     repo_root: Path, tmp_path: Path
 ) -> None:
-    """Plugin-only install parity for the token-conserve replacement guidance.
+    """Plugin-only install parity for the always-on token-economy guidance.
 
     Claude/Codex get it through the workspace-token-economy-context
     SessionStart hook (same registered surface ADHD's always_on.py uses).
@@ -264,7 +264,7 @@ def test_generator_emits_release_command_catalog(
     catalog_path = tmp_path / "manifest-workspace/skills/help/catalog/commands.json"
     catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
 
-    assert len(catalog["commands"]) == 120
+    assert len(catalog["commands"]) == 117
     assert any(
         command["qualified_name"] == "manifest-ops:renovate-config"
         for command in catalog["commands"]

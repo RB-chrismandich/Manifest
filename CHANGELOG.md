@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Retire three skills. `security-refute-findings` was a deprecated alias:
+  use `security-triage-findings`. `config-audit` is folded into
+  `deploy-reconcile`, which now carries its per-harness native comparison,
+  bundle-contract terms and missing-receipt `DEGRADED` rule. `token-benchmark`
+  moves to a repo-local maintainer skill in this checkout and is no
+  longer shipped in `manifest-workspace`. `/token-conserve` stays: Devin has no
+  other path to the token-economy guidance until its adapter can share
+  `global_rules.md`. The benchmark preflight now reports a missing
+  `ANTHROPIC_API_KEY` whenever the API path runs, and `--cli-only` and
+  `--report-only` no longer run the `uv` SDK probe, wherever they sit in the arguments
+  (including after a newline or tab).
+
 - Make harness removal complete and durable. Cursor now records ownership of
   the canonical `manifest` marketplace and the `manifest-<name>` MCP entries it
   creates, and `manifest uninstall --harness cursor` validates a
