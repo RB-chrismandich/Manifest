@@ -11,7 +11,8 @@
   other path to the token-economy guidance until its adapter can share
   `global_rules.md`. The benchmark preflight now reports a missing
   `ANTHROPIC_API_KEY` whenever the API path runs, and `--cli-only` and
-  `--report-only` no longer run the `uv` SDK probe, wherever they sit in the arguments (including after a newline or tab).
+  `--report-only` no longer run the `uv` SDK probe, wherever they sit in the arguments
+  (including after a newline or tab).
 
 - Make harness removal complete and durable. Cursor now records ownership of
   the canonical `manifest` marketplace and the `manifest-<name>` MCP entries it
