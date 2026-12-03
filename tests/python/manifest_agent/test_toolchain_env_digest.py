@@ -56,6 +56,66 @@ def _record_row(path: str, content: bytes) -> str:
     return f"{path},sha256={digest},{len(content)}"
 
 
+def _write_launcher_record(root: Path, content: bytes) -> Path:
+    launcher = root / "bin" / "demo"
+    launcher.parent.mkdir(parents=True, exist_ok=True)
+    launcher.write_bytes(content)
+    launcher.chmod(0o755)
+    record = (
+        root / "lib" / "python3" / "site-packages" / "demo-1.0.dist-info" / "RECORD"
+    )
+    record.parent.mkdir(parents=True, exist_ok=True)
+    record.write_text(f"{_record_row('../../../bin/demo', content)}\n")
+    return launcher
+
+
+def test_python_env_digest_is_independent_of_uv_shebang_length(tmp_path: Path):
+    """A long staging path changes uv's launcher form, not the locked tree."""
+    short = tmp_path / "short"
+    short_root = Path("/short-store")
+    stage = tmp_path / ("long-" + "x" * 127)
+    final = Path("/published-store")
+    body = b"# -*- coding: utf-8 -*-\nimport sys\n"
+    _write_launcher_record(
+        short, f"#!{short_root / 'bin' / 'python'}\n".encode() + body
+    )
+    interpreter = str(final / "bin" / "python").encode()
+    trampoline = b"#!/bin/sh\n'''exec' '" + interpreter + b"' \"$0\" \"$@\"\n' '''\n"
+    script = trampoline + body
+    launcher = _write_launcher_record(stage, script)
+
+    def staged_digest(final_root: Path = final) -> str:
+        return toolchain_env_digest.distribution_set_digest(
+            stage, "python-env", canonical_env_root=final_root
+        )
+
+    pinned = toolchain_env_digest.distribution_set_digest(
+        short, "python-env", canonical_env_root=short_root
+    )
+    assert staged_digest() == pinned
+
+    for changed in (
+        script.replace(interpreter, b"/usr/bin/python3"),
+        script.replace(interpreter, interpreter + b"3"),
+        script.replace(b'"$@"', b'-I "$@"'),
+        script.replace(b"\n' '''\n", b"\necho unexpected\n' '''\n"),
+        script.replace(b"import sys", b"import os"),
+    ):
+        _write_launcher_record(stage, changed)
+        assert staged_digest() != pinned
+
+    _write_launcher_record(stage, script)
+    launcher.chmod(0o700)
+    assert staged_digest() != pinned
+
+    spaced_root = Path("/published store")
+    spaced_interpreter = str(spaced_root / "bin" / "python").encode()
+    _write_launcher_record(stage, script.replace(interpreter, spaced_interpreter))
+    assert staged_digest(spaced_root) == pinned
+    _write_launcher_record(stage, b"#!" + spaced_interpreter + b"\n" + body)
+    assert staged_digest(spaced_root) != pinned
+
+
 def _record_environment(root: Path, checkout: Path) -> None:
     site_packages = root / "lib" / "python3" / "site-packages"
     package = site_packages / "demo.py"

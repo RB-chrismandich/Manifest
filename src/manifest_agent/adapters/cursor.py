@@ -7,6 +7,7 @@ import re
 import shutil
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
@@ -65,6 +66,8 @@ class CursorAdapter(CapabilityAdapterMixin):
         repository_url: str = REPOSITORY_URL,
         native_mcp_inventory: NativeMcpInventory = (),
     ) -> None:
+        from manifest_agent.ownership import ownership_key_path
+
         self.runner = runner or CommandRunner()
         self._which = which
         self._env = env
@@ -72,6 +75,11 @@ class CursorAdapter(CapabilityAdapterMixin):
         self._native_mcp_inventory = normalize_native_mcp_inventory(
             native_mcp_inventory
         )
+        self._ownership_key_path = ownership_key_path(env)
+
+    def bind_ownership_authority(self, key_path) -> None:
+        """Use the receipt directory's trusted capability authority."""
+        self._ownership_key_path = Path(key_path)
 
     def detect(self) -> Detection:
         """Report Cursor Agent availability and its native version."""
@@ -134,7 +142,9 @@ class CursorAdapter(CapabilityAdapterMixin):
         try:
             entry = (
                 owned_capability_entry(
-                    "marketplace", self._repository_url, env=self._env
+                    "marketplace",
+                    self._repository_url,
+                    key_path=self._ownership_key_path,
                 )
                 if prior is None
                 else None
@@ -169,7 +179,12 @@ class CursorAdapter(CapabilityAdapterMixin):
             and _legacy_receipt(prior)
             and result.state in {ResultState.READY, ResultState.DEGRADED}
         ):
-            return _repair_legacy_ownership(result, self._repository_url, self._env)
+            return _repair_legacy_ownership(
+                result,
+                self._repository_url,
+                env=self._env,
+                key_path=self._ownership_key_path,
+            )
         # Refreshes can carry existing authority forward, but never claim a
         # legacy marketplace before its MCP ownership has been repaired.
         return _with_recorded_ownership(result, prior)
@@ -231,7 +246,10 @@ class CursorAdapter(CapabilityAdapterMixin):
         if not _is_url(self._repository_url):
             return _blocked("configured Manifest repository URL is invalid")
         ownership_errors = cursor_marketplace_ownership_errors(
-            receipt, self._repository_url, env=self._env
+            receipt,
+            self._repository_url,
+            env=self._env,
+            key_path=self._ownership_key_path,
         )
         if ownership_errors:
             return _blocked("; ".join(ownership_errors))
@@ -263,22 +281,7 @@ class CursorAdapter(CapabilityAdapterMixin):
         assert command is not None
         if command.returncode != 0:
             return native_command_result(self.name, command, CapabilityTier.REQUIRED)
-        commands = _documented_plugin_commands(command.stdout)
-        if commands == {"marketplace"}:
-            return _unsupported_plugins(
-                (
-                    "Cursor plugin help exposes marketplace management only; "
-                    "no documented user-scope plugin inventory or activation API",
-                )
-            )
-        if not commands:
-            return _blocked(
-                "Cursor plugin help did not expose a valid command inventory"
-            )
-        return _blocked(
-            "Cursor exposes new native plugin commands that require adapter support "
-            "before inventory can be verified"
-        )
+        return _plugin_support(command.stdout)
 
     def _execute(
         self, argv: Sequence[str]
@@ -315,11 +318,15 @@ def _legacy_receipt(receipt: HarnessReceipt) -> bool:
 
 
 def _repair_legacy_ownership(
-    result: HarnessResult, repository_url: str, env: Mapping[str, str] | None
+    result: HarnessResult,
+    repository_url: str,
+    *,
+    env: Mapping[str, str] | None,
+    key_path: Path,
 ) -> HarnessResult:
     try:
-        adopted = adopt_legacy_cursor_mcp(result, env=env)
-        entry = owned_capability_entry("marketplace", repository_url, env=env)
+        adopted = adopt_legacy_cursor_mcp(result, env=env, key_path=key_path)
+        entry = owned_capability_entry("marketplace", repository_url, key_path=key_path)
     except (CapabilityConflict, OwnershipError, OSError, ValueError) as error:
         # Native state is verified, but failed adoption grants no authority.
         # Persist the failed capability so explicit reconcile can retry.
@@ -439,7 +446,15 @@ def _documented_plugin_commands(stdout: str) -> set[str]:
     return commands
 
 
-def _unsupported_plugins(errors: Sequence[str]) -> HarnessResult:
+def _plugin_support(stdout: str) -> HarnessResult:
+    commands = _documented_plugin_commands(stdout)
+    if not commands:
+        return _blocked("Cursor plugin help did not expose a valid command inventory")
+    if commands != {"marketplace"}:
+        return _blocked(
+            "Cursor exposes new native plugin commands that require adapter support "
+            "before inventory can be verified"
+        )
     return HarnessResult(
         "cursor",
         ResultState.DEGRADED,
@@ -448,7 +463,10 @@ def _unsupported_plugins(errors: Sequence[str]) -> HarnessResult:
             "plugins.inventory": "unsupported",
             "plugins.activation": "unsupported",
         },
-        errors=tuple(redact_text(error) for error in errors),
+        errors=(
+            "Cursor plugin help exposes marketplace management only; "
+            "no documented user-scope plugin inventory or activation API",
+        ),
     )
 
 

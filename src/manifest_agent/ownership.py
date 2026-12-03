@@ -106,6 +106,7 @@ def cursor_marketplace_ownership_errors(
     repository_url: str,
     *,
     env: Mapping[str, str] | None,
+    key_path: Path | None = None,
 ) -> tuple[str, ...]:
     """Require one privately authenticated Cursor marketplace at the canonical URL."""
     entries = tuple(
@@ -126,7 +127,7 @@ def cursor_marketplace_ownership_errors(
     ):
         return ("receipt contains invalid Cursor marketplace ownership",)
     try:
-        secret = _load_secret(ownership_key_path(env))
+        secret = _load_secret(key_path or ownership_key_path(env))
     except OwnershipError as error:
         return (str(error),)
     expected = _ownership_proof(secret, entry.kind, entry.identifier, None)
