@@ -139,8 +139,12 @@ call. A blocked call's reason starts with `stitch-design ui-delivery gate:` and
 names what failed:
 
 - `no approved task is bound`: launch OMP with `UI_DELIVERY_APPROVED_TASK_SHA256`
-  set to the approved task's authorization digest, then call
-  `ui_delivery_status` with that `taskFile`. That call binds the task.
+  set to the approved task's authorization digest and
+  `UI_DELIVERY_ACTIVE_QUALIFICATION_SHA256` set to the qualification hash of the
+  active OMP overlay and catalog (the task's `qualification_hash`, from
+  `plugins/stitch-design/runtime/model-qualification/qualify-models.mjs`). Then call
+  `ui_delivery_status` with that `taskFile`. That call binds the task; with
+  either value missing or wrong it fails and says which.
 - `Stitch task authorization is stale (...)`: the bound task stopped
   qualifying. The parenthesis gives the cause, for example a task that left the
   `approved` state, a policy edit that changed the digest, or an environment

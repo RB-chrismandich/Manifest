@@ -12,7 +12,7 @@ export type StitchBindingState = { current?: StitchBinding };
 // grepping session logs for the hook's source.
 export const STITCH_GATE = 'stitch-design ui-delivery gate';
 const GATE_DOC = 'docs/OMP_UI_DELIVERY.md in the Manifest repository';
-const BIND_STEPS = `launch OMP with UI_DELIVERY_APPROVED_TASK_SHA256 set to the approved task's authorization digest, then call ui_delivery_status with that taskFile to bind it; see ${GATE_DOC}`;
+const BIND_STEPS = `launch OMP with UI_DELIVERY_APPROVED_TASK_SHA256 set to the approved task's authorization digest and UI_DELIVERY_ACTIVE_QUALIFICATION_SHA256 set to the active runtime's qualification hash (the task's qualification_hash), then call ui_delivery_status with that taskFile to bind it; see ${GATE_DOC}`;
 
 export function unboundReason(toolName: string): string {
   return `${STITCH_GATE}: Stitch tool call is not authorized: ${toolName} changes Stitch state and no approved task is bound (Stitch read tools need none). To allow it, ${BIND_STEPS}`;

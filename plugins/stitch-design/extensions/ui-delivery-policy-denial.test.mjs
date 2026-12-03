@@ -31,6 +31,7 @@ test('an unbound Stitch mutation names the package, the missing digest and the d
   assert.ok(denied.reason.includes(MUTATION), denied.reason);
   assert.ok(denied.reason.includes('no approved task is bound'), denied.reason);
   assert.ok(denied.reason.includes('UI_DELIVERY_APPROVED_TASK_SHA256'), denied.reason);
+  assert.ok(denied.reason.includes('UI_DELIVERY_ACTIVE_QUALIFICATION_SHA256'), denied.reason);
   assert.ok(denied.reason.includes('ui_delivery_status'), denied.reason);
   assert.ok(denied.reason.includes('docs/OMP_UI_DELIVERY.md'), denied.reason);
   // Reads still need no task; only the message changed.

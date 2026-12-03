@@ -39,7 +39,7 @@ export function authorizationDigest(task: DeliveryTask): string {
 }
 
 export function assertActiveRuntimeQualification(task: DeliveryTask): void {
-  if (process.env.UI_DELIVERY_ACTIVE_QUALIFICATION_SHA256 !== task.qualification_hash) invalid('active runtime qualification mismatch');
+  if (process.env.UI_DELIVERY_ACTIVE_QUALIFICATION_SHA256 !== task.qualification_hash) invalid("active runtime qualification mismatch: UI_DELIVERY_ACTIVE_QUALIFICATION_SHA256 does not match the task's qualification_hash");
 }
 
 export async function assertBindingCurrent({ repo, taskFile, digest, requireApproved }: { repo: string; taskFile: string; digest: string; requireApproved: boolean }): Promise<void> {
