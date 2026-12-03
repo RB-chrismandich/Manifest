@@ -3,9 +3,9 @@
 from collections.abc import Mapping
 
 from . import toolchain
+from .toolchain_download import _safe_artifact_url
 from .toolchain_provision import (
     _ENV_KINDS,
-    _safe_artifact_url,
     _safe_component,
     _safe_relative,
     _valid_digest,
