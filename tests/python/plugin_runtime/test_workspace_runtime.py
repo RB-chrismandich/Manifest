@@ -181,7 +181,9 @@ def test_generated_catalog_covers_all_domain_skills(
     )
 
 
-@pytest.mark.parametrize("query", ["stale branches", "branches stale", "STALE Branches"])
+@pytest.mark.parametrize(
+    "query", ["stale branches", "branches stale", "STALE Branches"]
+)
 def test_help_catalog_matches_every_query_term_in_any_order(
     workspace_bundle: Path, tmp_path: Path, query: str
 ) -> None:
@@ -209,7 +211,13 @@ def test_help_catalog_multi_word_search_keeps_category_and_limit(
     script = workspace_bundle / "skills/help/scripts/command_catalog.py"
 
     filtered = _run(
-        script, "stale branches", "--category", "security", "--json", env=env, cwd=tmp_path
+        script,
+        "stale branches",
+        "--category",
+        "security",
+        "--json",
+        env=env,
+        cwd=tmp_path,
     )
     assert filtered.returncode == 0, filtered.stderr
     assert json.loads(filtered.stdout)["commands"] == []
