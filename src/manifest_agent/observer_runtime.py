@@ -85,7 +85,10 @@ def _observer_authority(receipt: Path) -> Path:
     # A legacy receipt with no observer state can initialize this distinct
     # authority. Any durable observer data means a missing key is authority loss.
     durable = any(p != key and p.name != "observer.lock" for p in state.iterdir())
-    durable = durable or (data.exists() and any(data.iterdir()))
+    # Identical XDG data and state roots share one namespace, already scanned
+    # above with the lock and key excluded; rescanning would count the lock.
+    shared = data.exists() and data.resolve() == state.resolve()
+    durable = durable or (data.exists() and not shared and any(data.iterdir()))
     ensure_bootstrap_journal_authority(
         key, receipt_exists=durable, journal_exists=_pending_path(receipt).exists()
     )

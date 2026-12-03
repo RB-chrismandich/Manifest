@@ -297,7 +297,7 @@ def _environment_inventory(root: Path, provider: dict, *, resolve_links: bool) -
     return files
 
 
-def validate_record(record: dict, binding: ObserverBinding, root: Path) -> None:
+def _validate_record_shape(record: dict, binding: ObserverBinding) -> None:
     if (
         set(record) != RECORD_FIELDS
         or type(record["schema_version"]) is not int
@@ -313,13 +313,6 @@ def validate_record(record: dict, binding: ObserverBinding, root: Path) -> None:
         or not all(isinstance(value, str) and value for value in provider.values())
     ):
         raise ValueError("invalid observer provider record")
-    path = Path(provider["path"])
-    if (
-        not path.is_absolute()
-        or path.is_symlink()
-        or digest(read_regular(path)) != provider["exe_sha256"]
-    ):
-        raise ValueError("observer provider changed")
     files = record["files"]
     if not isinstance(files, dict) or any(
         not isinstance(name, str)
@@ -328,9 +321,41 @@ def validate_record(record: dict, binding: ObserverBinding, root: Path) -> None:
         for name in files
     ):
         raise ValueError("unsafe observer inventory path")
-    actual = environment_inventory(root, provider)
-    if files != actual or digest(canonical(actual)) != record["environment_sha256"]:
+
+
+def _require_inventory(record: dict, actual: dict) -> None:
+    if (
+        record["files"] != actual
+        or digest(canonical(actual)) != record["environment_sha256"]
+    ):
         raise ValueError("observer environment attestation changed")
+
+
+def validate_record(record: dict, binding: ObserverBinding, root: Path) -> None:
+    """Prove a generation is live: pinned provider and resolving links."""
+    _validate_record_shape(record, binding)
+    provider = record["provider"]
+    path = Path(provider["path"])
+    if (
+        not path.is_absolute()
+        or path.is_symlink()
+        or digest(read_regular(path)) != provider["exe_sha256"]
+    ):
+        raise ValueError("observer provider changed")
+    _require_inventory(record, environment_inventory(root, provider))
+
+
+def validate_retirement_record(
+    record: dict, binding: ObserverBinding, root: Path
+) -> None:
+    """Authorize deleting a generation without requiring its external provider.
+
+    Retirement removes only the signed generation's own files, so an upgraded
+    or removed host interpreter must not block it. The literal tree must still
+    equal the authenticated inventory, byte for byte and link for link.
+    """
+    _validate_record_shape(record, binding)
+    _require_inventory(record, retirement_inventory(root, record["provider"]))
 
 
 def resolve_observer_runtime(bundle_root: Path, *, receipt_path: Path, environ) -> Path:

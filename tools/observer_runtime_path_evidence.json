@@ -265,7 +265,7 @@
     "line": 5,
     "value": "configs/claude/scripts",
     "source_line": "files and `configs/claude/scripts/constitution_hook.py` \u2014 not from a live",
-    "source_sha256": "418319635a2e33aeb1c3250743c73a9964958f66fab53109f199a795324767fb",
+    "source_sha256": "a9f9e79bc9e44926c081f58d6fa9f59882f0c2c9ef172336b28cbc94e7143f32",
     "line_sha256": "49fe83b8837260ddcc2bc2de4a982ba4f6efdd392bf6ba74d4182f5a2198f2c2",
     "classification": "module docstring describing hook contract"
   },

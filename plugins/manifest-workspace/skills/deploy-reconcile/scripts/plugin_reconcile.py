@@ -32,6 +32,7 @@ EXPECTED_BUNDLES = {
 
 # These states are emitted by the coordinator's typed native inventory.
 _NATIVE_STATES = {"verified", "disabled", "missing", "inconsistent"}
+_ABSENT = "selected harness absent from native observation"
 
 
 def shared_env_check():
@@ -337,6 +338,25 @@ def reconcile(
     }
 
 
+def _unverified_harnesses(comparison: dict, unverified: list[dict]) -> set[str]:
+    """Record each selected harness lacking verified native evidence."""
+    unobserved = set()
+    for harness, record in comparison["harnesses"].items():
+        observed = record["observed"]
+        if not isinstance(observed, dict) or not observed.get("present"):
+            unobserved.add(harness)
+            unverified.append({"harness": harness, "reason": _ABSENT})
+        elif not observed.get("verified"):
+            state = observed.get("state")
+            unverified.append(
+                {
+                    "harness": harness,
+                    "reason": f"native inspection not verified (state {state})",
+                }
+            )
+    return unobserved
+
+
 def reconcile_receipt_bound(
     native_evidence: str | None = None, receipt_path_override: Path | None = None
 ) -> dict:
@@ -349,6 +369,11 @@ def reconcile_receipt_bound(
         {"capability": "installation-receipt", "harness": "all", "reason": problem}
         for problem in assessment["problems"]
     ]
+    unverified = [
+        {"harness": "all", "reason": problem} for problem in assessment["problems"]
+    ]
+    unobserved = _unverified_harnesses(comparison, unverified)
+    # A missing observation is unverified, not verified drift.
     drift.extend(
         {
             "capability": "native-installation",
@@ -356,6 +381,7 @@ def reconcile_receipt_bound(
             "reason": item["reason"],
         }
         for item in comparison["drift"]
+        if not (item["harness"] in unobserved and item["reason"] == _ABSENT)
     )
     for harness, record in receipt["claims"].items():
         installed = {item.split("@", 1)[0] for item in record["plugin_ids"]}
@@ -370,7 +396,7 @@ def reconcile_receipt_bound(
             )
     status = assessment["status"]
     if status not in {"unverified", "degraded"}:
-        status = "drift" if drift else "converged"
+        status = "degraded" if unverified else "drift" if drift else "converged"
     return {
         "drift": drift,
         "harnesses": comparison["harnesses"],
@@ -379,10 +405,10 @@ def reconcile_receipt_bound(
         "repair_required": bool(drift),
         "status": status,
         "authentication": "not_tested",
-        "unverified": [
-            {"harness": "all", "reason": problem} for problem in assessment["problems"]
-        ],
-        "verified": not assessment["problems"] and receipt["valid"],
+        "unverified": unverified,
+        "verified": receipt["valid"]
+        and comparison["native_observed"]
+        and not unverified,
     }
 
 

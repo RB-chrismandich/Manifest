@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import re
+from collections.abc import Iterable
 from pathlib import Path
 from typing import NoReturn
 
@@ -15,7 +17,8 @@ from manifest_agent.models import (
     MarketplaceSourceKind,
 )
 from manifest_agent.paths import xdg_paths
-from manifest_agent.release import REPOSITORY_URL
+from manifest_agent.process import CommandRunner
+from manifest_agent.release import REPOSITORY_URL, deterministic_tree_sha256
 from manifest_agent.service import ManifestService
 from manifest_agent.service_state import (
     diagnostic,
@@ -27,6 +30,9 @@ from manifest_agent.state import read_receipt
 
 _VERSION = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?$")
 _SHA256 = re.compile(r"^[0-9a-fA-F]{64}$")
+_LOCAL_VERSION = re.compile(r"^local-([0-9a-f]{12})$")
+_COMMIT = re.compile(r"^[0-9a-f]{40}(?:[0-9a-f]{24})?$")
+_MARKETPLACE = "manifest"
 
 
 def _cached_release_root(receipt: InstallationReceipt) -> Path | None:
@@ -50,6 +56,83 @@ def _cached_release_root(receipt: InstallationReceipt) -> Path | None:
         and (children[0] / "plugins").is_dir()
     ):
         return children[0]
+    return None
+
+
+def _registered_local_sources(
+    harnesses: Iterable[str], runner: CommandRunner
+) -> tuple[Path, ...]:
+    """Read the local manifest marketplace path each receipt harness registered."""
+    found: list[Path] = []
+    for harness in sorted(set(harnesses) & {"claude", "codex"}):
+        try:
+            command = runner.run(
+                (harness, "plugin", "marketplace", "list", "--json"), timeout=30
+            )
+            document = json.loads(command.stdout) if command.returncode == 0 else None
+        except (OSError, RuntimeError, ValueError):
+            continue
+        rows = document.get("marketplaces") if isinstance(document, dict) else document
+        if not isinstance(rows, list):
+            continue
+        matches = [
+            row
+            for row in rows
+            if isinstance(row, dict) and row.get("name") == _MARKETPLACE
+        ]
+        if len(matches) != 1:
+            continue
+        row = matches[0]
+        source = row.get("marketplaceSource")
+        if harness == "claude" and row.get("source") == "directory":
+            path = row.get("path")
+        elif isinstance(source, dict) and source.get("sourceType") == "local":
+            path = source.get("source")
+        else:
+            continue
+        if isinstance(path, str) and path:
+            found.append(Path(path).expanduser())
+    return tuple(found)
+
+
+def _matches_local_receipt(
+    candidate: Path, commit: str, checksum: str, runner: CommandRunner
+) -> bool:
+    try:
+        root = candidate.resolve()
+        if not (root / ".git").exists() or not (root / "plugins").is_dir():
+            return False
+        head = runner.run(("git", "-C", str(root), "rev-parse", "HEAD"), timeout=30)
+        if head.returncode != 0 or head.stdout.strip().lower() != commit:
+            return False
+        return deterministic_tree_sha256(root).lower() == checksum.lower()
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
+def _local_release_root(
+    receipt: InstallationReceipt, runner: CommandRunner | None = None
+) -> Path | None:
+    """Return a registered local-source checkout only if it still is the receipt.
+
+    Local-source installs carry a ``local-<commit>`` version and a tree digest
+    instead of a published cache entry. The checkout comes from the harness's
+    own marketplace registration and must still match the receipt's commit and
+    digest; nothing is resolved, cloned or cached.
+    """
+    match = _LOCAL_VERSION.fullmatch(receipt.release_version)
+    commit = receipt.source_commit.lower()
+    if (
+        match is None
+        or not _COMMIT.fullmatch(commit)
+        or not commit.startswith(match.group(1))
+        or not _SHA256.fullmatch(receipt.archive_sha256)
+    ):
+        return None
+    runner = runner or CommandRunner()
+    for candidate in _registered_local_sources(receipt.harnesses, runner):
+        if _matches_local_receipt(candidate, commit, receipt.archive_sha256, runner):
+            return candidate.resolve()
     return None
 
 
@@ -105,8 +188,9 @@ def observe_native_state(
     """Inspect the receipt-selected native state using local contracts only.
 
     A repository caller may provide its checkout root. An installed bundle
-    instead reads the exact extracted release cache named by the receipt; it
-    never resolves a published release or creates/fills a cache. The service
+    instead reads the exact extracted release cache named by the receipt, or,
+    for a local-source receipt, the harness-registered checkout that still
+    matches it; it never resolves a published release or creates/fills a cache. The service
     read path is constrained to prepared desired state, with release resolution
     and installation locking replaced by fail-closed callbacks.
     """
@@ -124,6 +208,18 @@ def observe_native_state(
     root = (
         Path(source_root) if source_root is not None else _cached_release_root(receipt)
     )
+    if root is None and _LOCAL_VERSION.fullmatch(receipt.release_version):
+        root = _local_release_root(receipt)
+        published = False
+        if root is None:
+            return report(
+                "reconcile",
+                {},
+                errors=(
+                    "local-source installation: no registered checkout still "
+                    "matches the receipt's commit and tree digest",
+                ),
+            ).to_dict()
     if root is None:
         return report(
             "reconcile",

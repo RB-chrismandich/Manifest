@@ -29,6 +29,7 @@ from manifest_agent.observer_runtime_identity import (
     retirement_inventory,
     runtime_roots,
     validate_record,
+    validate_retirement_record,
 )
 from manifest_agent.state import installation_lock, read_receipt
 
@@ -190,7 +191,7 @@ def _retire_generation(path: Path, record: dict, key: Path, *, receipt: Path) ->
     root, expected = generation_paths(binding, record["provider"], os.environ)
     if path != expected:
         raise ValueError("observer cleanup record path differs from identity")
-    validate_record(record, binding, root)
+    validate_retirement_record(record, binding, root)
     intent = (
         runtime_roots(os.environ)[1]
         / "retirements"
@@ -310,7 +311,7 @@ def _remove_observer(receipt_path: Path) -> None:
             root, expected = generation_paths(binding, record["provider"], os.environ)
             if path != expected:
                 raise ValueError("observer cleanup record path differs from identity")
-            validate_record(record, binding, root)
+            validate_retirement_record(record, binding, root)
             candidates.append((path, record))
     # Queue every retirement before dropping the reference. No live receipt
     # may select this runtime when the service invokes this cleanup.
