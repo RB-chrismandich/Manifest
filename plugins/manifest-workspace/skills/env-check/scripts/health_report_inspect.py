@@ -3,6 +3,12 @@
 
 from __future__ import annotations
 
+from health_install_files import (
+    LAUNCHD_LABEL,
+    OWNERSHIP_MARKER,
+    PLIST_NAME,
+    SYSTEMD_UNIT_NAME,
+)
 from health_report_common import *  # noqa: F403
 
 
@@ -132,6 +138,70 @@ def _verify_owned_row(
     return observed == row["destination_sha256"] == row["source_sha256"]
 
 
+def _scheduler_destinations(environment: Mapping[str, str]) -> dict[str, Path]:
+    """Where the installer writes each scheduler artifact it owns."""
+    home = Path(environment.get("HOME") or Path.home()).expanduser()
+    config_home = Path(
+        environment.get("XDG_CONFIG_HOME") or home / ".config"
+    ).expanduser()
+    units = config_home / "systemd/user"
+    return {
+        "launchd_plist": home / "Library/LaunchAgents" / PLIST_NAME,
+        "systemd_timer": units / f"{SYSTEMD_UNIT_NAME}.timer",
+        "systemd_service": units / f"{SYSTEMD_UNIT_NAME}.service",
+    }
+
+
+def _inspect_scheduler(
+    value: dict[str, Any],
+    environment: Mapping[str, str],
+    findings: list[dict[str, str]],
+) -> None:
+    """Verify the scheduler artifacts the installation records as owned.
+
+    An edited or deleted plist or unit stops the weekly job after the next
+    manager reload or reboot while earlier reports still look healthy, so each
+    recorded artifact is hashed like the other owned rows. An installation
+    that owns no persistent scheduler is reported too: no artifact to check is
+    not evidence that the report is scheduled.
+    """
+    destinations = _scheduler_destinations(environment)
+    scheduler = value.get("scheduler")
+    if scheduler is None:
+        # Receipts written before the scheduler block are launchd-era.
+        kind = "launchd"
+    elif (
+        isinstance(scheduler, dict)
+        and scheduler.get("managed_by") == OWNERSHIP_MARKER
+        and scheduler.get("kind") in {"launchd", "systemd", "none"}
+    ):
+        kind = scheduler["kind"]
+    else:
+        _add_finding(findings, "scheduler_metadata_malformed", "installation")
+        return
+    if kind == "launchd":
+        if scheduler is not None and scheduler.get("label") != LAUNCHD_LABEL:
+            _add_finding(findings, "scheduler_metadata_malformed", "installation")
+            return
+        expected = ("launchd_plist",)
+    elif kind == "systemd":
+        if scheduler.get("unit") != SYSTEMD_UNIT_NAME:
+            _add_finding(findings, "scheduler_metadata_malformed", "installation")
+            return
+        expected = ("systemd_timer", "systemd_service")
+        if all(value.get(key) is None for key in expected):
+            # Older installs armed a transient systemd-run timer, which owns
+            # no unit file and does not survive a reboot.
+            _add_finding(findings, "scheduler_not_persistent", "installation")
+            return
+    else:
+        _add_finding(findings, "scheduler_not_installed", "installation")
+        return
+    for key in expected:
+        if not _verify_owned_row(value.get(key), destinations[key]):
+            _add_finding(findings, "scheduler_artifact_drift", "installation")
+
+
 def _inspect_installation(
     environment: Mapping[str, str],
     runtime_dir: Path,
@@ -180,6 +250,7 @@ def _inspect_installation(
         value.get("claude_wrapper"), claude_root / "scripts/mcp_health_check.sh"
     ):
         _add_finding(findings, "claude_wrapper_drift", "installation", "claude")
+    _inspect_scheduler(value, environment, findings)
     source_root = Path(source_value).expanduser()
     if not source_root.is_dir():
         _add_finding(findings, "source_root_unavailable", "installation")

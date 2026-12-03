@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- The weekly health report now checks the scheduler files the installer owns
+  (#1012). An edited or deleted launchd plist, systemd timer or systemd
+  service adds `scheduler_artifact_drift`, since the job stops after the next
+  reload or reboot while earlier reports still look healthy. An install with
+  no scheduler adds `scheduler_not_installed`, a transient systemd-run timer
+  from an older install adds `scheduler_not_persistent`, and unreadable
+  scheduler metadata adds `scheduler_metadata_malformed`. Each of these marks
+  the report degraded.
+
 - Bump the eight domain bundles from 0.9.1 to 0.9.2 (patch: the manifest-ops
   contract's Antigravity hook declarations changed), so the release workflow
   publishes the on-demand reporting below. 0.9.1 was published before this
