@@ -129,6 +129,42 @@ corresponding evidence. Treat `verified: false`—including task outcome
 stale, timed-out, or failed evidence cannot be promoted. `failed` is a failed
 check or review; `blocked` covers authorization, recovery, or repair limits.
 
+## When a Stitch call is blocked
+
+The extension gates `mcp__stitch_*` tools. Read tools (`list_projects`,
+`get_project`, `get_screen`, `list_screens`, `list_design_systems`,
+`read_url_content`) run without a task. Every other Stitch tool is a mutation
+and runs only under a bound, approved task whose Stitch grant covers that exact
+call. A blocked call's reason starts with `stitch-design ui-delivery gate:` and
+names what failed:
+
+- `no approved task is bound`: launch OMP with `UI_DELIVERY_APPROVED_TASK_SHA256`
+  set to the approved task's authorization digest and
+  `UI_DELIVERY_ACTIVE_QUALIFICATION_SHA256` set to the qualification hash of the
+  active OMP overlay and catalog (the task's `qualification_hash`, from
+  `plugins/stitch-design/runtime/model-qualification/qualify-models.mjs`). Then call
+  `ui_delivery_status` with that `taskFile`. That call binds the task; with
+  either value missing or wrong it fails and says which.
+- `Stitch task authorization is stale (...)`: the bound task stopped
+  qualifying. The parenthesis gives the cause, for example a task that left the
+  `approved` state, a policy edit that changed the digest, or an environment
+  digest that no longer matches. A new digest needs a new authorization and a
+  relaunch, because the environment value is fixed at launch.
+- Any other reason (an unknown tool, a project outside the grant, a used-up or
+  unreconciled mutation) comes from the grant itself. The gate never widens a
+  grant or skips a digest to get a call through.
+
+`ui_delivery_status` is registered whenever the extension is loaded. Calling it
+with no `taskFile` returns `{"extension": "ui-delivery-policy", "status":
+"ready"}`, which confirms the gate is active in this OMP process.
+
+Loading and unloading are owned by OMP, not by Manifest. In one observed
+session, removing the package link did not stop the already-loaded extension:
+its hooks kept running until OMP fully relaunched, while `omp plugin list`
+already showed nothing installed. Package listings describe links on disk, not
+the extensions loaded in a running process. To remove the gate, unlink the
+package and relaunch OMP; Manifest cannot unload a running extension.
+
 ## Verifier and sandbox boundaries
 
 Evidence-producing recipes run only when their declared verifier is a regular,

@@ -39,13 +39,16 @@ export function authorizationDigest(task: DeliveryTask): string {
 }
 
 export function assertActiveRuntimeQualification(task: DeliveryTask): void {
-  if (process.env.UI_DELIVERY_ACTIVE_QUALIFICATION_SHA256 !== task.qualification_hash) invalid('active runtime qualification mismatch');
+  if (process.env.UI_DELIVERY_ACTIVE_QUALIFICATION_SHA256 !== task.qualification_hash) invalid("active runtime qualification mismatch: UI_DELIVERY_ACTIVE_QUALIFICATION_SHA256 does not match the task's qualification_hash");
 }
 
 export async function assertBindingCurrent({ repo, taskFile, digest, requireApproved }: { repo: string; taskFile: string; digest: string; requireApproved: boolean }): Promise<void> {
   const task = await loadTask({ repo, taskFile, mutation: requireApproved });
   assertActiveRuntimeQualification(task);
-  if ((requireApproved && task.state !== 'approved') || authorizationDigest(task) !== digest || process.env.UI_DELIVERY_APPROVED_TASK_SHA256 !== digest) invalid('Stitch task authorization is stale');
+  // Name the failed precondition so a blocked call can say what to fix.
+  if (requireApproved && task.state !== 'approved') invalid(`Stitch task authorization is stale: task state is ${JSON.stringify(task.state)}, not "approved"`);
+  if (authorizationDigest(task) !== digest) invalid('Stitch task authorization is stale: the task policy changed after it was bound, so its authorization digest no longer matches');
+  if (process.env.UI_DELIVERY_APPROVED_TASK_SHA256 !== digest) invalid('Stitch task authorization is stale: UI_DELIVERY_APPROVED_TASK_SHA256 no longer matches the bound task');
 }
 
 function validate(task: unknown): asserts task is DeliveryTask {
@@ -237,9 +240,9 @@ export async function loadTask({ repo, taskFile, mutation = false, operation, no
       if (!['reviewing', 'accepted'].includes(task.state)) invalid('capture requires reviewing or accepted lifecycle state');
     } else {
       if (task.model_route !== '@ui_code') invalid('mutation requires @ui_code model route');
-      if (!['approved', 'candidate_ready'].includes(task.state)) invalid('mutation requires authorized lifecycle state');
+      if (!['approved', 'candidate_ready'].includes(task.state)) invalid(`mutation requires an approved or candidate_ready task, but its state is ${JSON.stringify(task.state)}`);
     }
-    if (process.env.UI_DELIVERY_APPROVED_TASK_SHA256 !== authorizationDigest(task)) invalid('external approval digest mismatch');
+    if (process.env.UI_DELIVERY_APPROVED_TASK_SHA256 !== authorizationDigest(task)) invalid('external approval digest mismatch: UI_DELIVERY_APPROVED_TASK_SHA256 does not match the task\'s authorization digest');
     assertActiveRuntimeQualification(task);
   }
   const grant = task.stitch_grant;
