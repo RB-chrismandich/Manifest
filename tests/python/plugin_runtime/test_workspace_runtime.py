@@ -147,6 +147,66 @@ def test_generated_catalog_covers_all_domain_skills(
     )
 
 
+@pytest.mark.parametrize(
+    "query", ["stale branches", "branches stale", "STALE Branches"]
+)
+def test_help_catalog_matches_every_query_term_in_any_order(
+    workspace_bundle: Path, tmp_path: Path, query: str
+) -> None:
+    env = _isolated_env(tmp_path)
+    script = workspace_bundle / "skills/help/scripts/command_catalog.py"
+
+    result = _run(script, query, "--json", env=env, cwd=tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    names = [item["qualified_name"] for item in json.loads(result.stdout)["commands"]]
+    assert "manifest-forge:branch-clean" in names
+    # Every hit carries both terms; a term alone is not enough.
+    for item in json.loads(result.stdout)["commands"]:
+        text = " ".join(
+            str(item.get(field, ""))
+            for field in ("name", "qualified_name", "description", "category")
+        ).casefold()
+        assert "stale" in text and "branches" in text
+
+
+def test_help_catalog_multi_word_search_keeps_category_and_limit(
+    workspace_bundle: Path, tmp_path: Path
+) -> None:
+    env = _isolated_env(tmp_path)
+    script = workspace_bundle / "skills/help/scripts/command_catalog.py"
+
+    filtered = _run(
+        script,
+        "stale branches",
+        "--category",
+        "security",
+        "--json",
+        env=env,
+        cwd=tmp_path,
+    )
+    assert filtered.returncode == 0, filtered.stderr
+    assert json.loads(filtered.stdout)["commands"] == []
+
+    limited = _run(script, "stale branches", "--limit", "1", env=env, cwd=tmp_path)
+    assert limited.returncode == 0, limited.stderr
+    lines = limited.stdout.splitlines()
+    assert lines[0].startswith("/manifest-forge:branch-clean ")
+    assert lines[-1].startswith("... 1 more")
+
+
+def test_help_catalog_reports_no_match_when_one_term_is_missing(
+    workspace_bundle: Path, tmp_path: Path
+) -> None:
+    env = _isolated_env(tmp_path)
+    script = workspace_bundle / "skills/help/scripts/command_catalog.py"
+
+    result = _run(script, "stale zzqqxx", env=env, cwd=tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == 'No command matches "stale zzqqxx".'
+
+
 def test_workspace_runtime_sources_have_no_legacy_runtime_dependencies(
     workspace_bundle: Path,
 ) -> None:
