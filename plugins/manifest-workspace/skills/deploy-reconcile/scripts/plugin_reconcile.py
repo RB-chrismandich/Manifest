@@ -338,15 +338,27 @@ def reconcile(
     }
 
 
-def _unverified_harnesses(comparison: dict, unverified: list[dict]) -> set[str]:
-    """Record each selected harness lacking verified native evidence."""
-    unobserved = set()
+def _unverified_harnesses(
+    comparison: dict, unverified: list[dict]
+) -> set[tuple[str, str]]:
+    """Record each selected harness lacking valid, verified native evidence.
+
+    Returns the (harness, reason) pairs that mean no evidence at all, which
+    are unverified only. A malformed record stays repair-worthy drift too, but
+    it can never leave the report verified.
+    """
+    evidence_gaps = set()
     for harness, record in comparison["harnesses"].items():
         observed = record["observed"]
         if not isinstance(observed, dict) or not observed.get("present"):
-            unobserved.add(harness)
+            evidence_gaps.add((harness, _ABSENT))
             unverified.append({"harness": harness, "reason": _ABSENT})
-        elif not observed.get("verified"):
+            continue
+        for error in observed.get("validation_errors") or ():
+            unverified.append(
+                {"harness": harness, "reason": f"invalid native record: {error}"}
+            )
+        if not observed.get("verified"):
             state = observed.get("state")
             unverified.append(
                 {
@@ -354,7 +366,7 @@ def _unverified_harnesses(comparison: dict, unverified: list[dict]) -> set[str]:
                     "reason": f"native inspection not verified (state {state})",
                 }
             )
-    return unobserved
+    return evidence_gaps
 
 
 def reconcile_receipt_bound(
@@ -372,7 +384,7 @@ def reconcile_receipt_bound(
     unverified = [
         {"harness": "all", "reason": problem} for problem in assessment["problems"]
     ]
-    unobserved = _unverified_harnesses(comparison, unverified)
+    evidence_gaps = _unverified_harnesses(comparison, unverified)
     # A missing observation is unverified, not verified drift.
     drift.extend(
         {
@@ -381,7 +393,7 @@ def reconcile_receipt_bound(
             "reason": item["reason"],
         }
         for item in comparison["drift"]
-        if not (item["harness"] in unobserved and item["reason"] == _ABSENT)
+        if (item["harness"], item["reason"]) not in evidence_gaps
     )
     for harness, record in receipt["claims"].items():
         installed = {item.split("@", 1)[0] for item in record["plugin_ids"]}

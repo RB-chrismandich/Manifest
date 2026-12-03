@@ -1,4 +1,4 @@
-"""Receipt-bound reconcile: a missing native observation is unverified."""
+"""Receipt-bound reconcile: missing or malformed native evidence is unverified."""
 
 from __future__ import annotations
 
@@ -72,3 +72,20 @@ def test_no_native_evidence_is_never_verified(monkeypatch):
     report = reconciler.reconcile_receipt_bound()
     assert report["verified"] is False
     assert [item["harness"] for item in report["unverified"]] == ["claude"]
+
+
+def test_malformed_native_record_is_never_verified(monkeypatch):
+    """A record failing the producer contract can never read as verified."""
+    _patch_assess(
+        monkeypatch,
+        {
+            "operation": "reconcile",
+            "harnesses": {"claude": {"verified": True}},
+            "errors": [],
+        },
+    )
+    report = reconciler.reconcile_receipt_bound("native.json")
+    assert report["verified"] is False
+    reasons = [item["reason"] for item in report["unverified"]]
+    assert any(reason.startswith("invalid native record: ") for reason in reasons)
+    assert report["repair_required"] is True
