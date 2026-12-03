@@ -173,7 +173,8 @@ def _inspect_scheduler(
     elif (
         isinstance(scheduler, dict)
         and scheduler.get("managed_by") == OWNERSHIP_MARKER
-        and scheduler.get("kind") in {"launchd", "systemd", "none"}
+        and isinstance(scheduler.get("kind"), str)
+        and scheduler["kind"] in {"launchd", "systemd", "none"}
     ):
         kind = scheduler["kind"]
     else:
