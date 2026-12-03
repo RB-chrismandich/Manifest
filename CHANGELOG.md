@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Say what to do when the stitch-design ui-delivery gate blocks a Stitch
+  call (#956). Every block reason now names the stitch-design gate and
+  docs/OMP_UI_DELIVERY.md. An unbound mutation names the tool, says read
+  tools need no task, and gives the steps: launch OMP with
+  `UI_DELIVERY_APPROVED_TASK_SHA256`, then call `ui_delivery_status` with
+  the task file. A stale binding now says why (task state, digest mismatch,
+  or a changed file). The guide gains a "When a Stitch call is blocked"
+  section, including the reload limitation that OMP owns.
+
 - Bump the eight domain bundles from 0.9.1 to 0.9.2 (patch: the manifest-ops
   contract's Antigravity hook declarations changed), so the release workflow
   publishes the on-demand reporting below. 0.9.1 was published before this

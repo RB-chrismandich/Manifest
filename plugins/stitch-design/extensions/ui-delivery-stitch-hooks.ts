@@ -4,13 +4,35 @@ import { stitchObservation, stitchProjectIdFrom, STITCH_READ_TOOL_NAMES, type St
 
 const STITCH_READS: Record<string, true> = Object.fromEntries(STITCH_READ_TOOL_NAMES.map((name) => [name, true]));
 
-export type StitchBinding = { authorizationDigest: string; policy: StitchPolicy; repo: string; taskFile: string; live: boolean; op: Promise<void> };
+export type StitchBinding = { authorizationDigest: string; policy: StitchPolicy; repo: string; taskFile: string; live: boolean; op: Promise<void>; staleCause?: string };
 export type StitchBindingState = { current?: StitchBinding };
+
+// Every denial names the package, the failed precondition and where the gate
+// is documented, so an agent can tell the operator what to fix instead of
+// grepping session logs for the hook's source.
+export const STITCH_GATE = 'stitch-design ui-delivery gate';
+const GATE_DOC = 'docs/OMP_UI_DELIVERY.md in the Manifest repository';
+const BIND_STEPS = `launch OMP with UI_DELIVERY_APPROVED_TASK_SHA256 set to the approved task's authorization digest, then call ui_delivery_status with that taskFile to bind it; see ${GATE_DOC}`;
+
+export function unboundReason(toolName: string): string {
+  return `${STITCH_GATE}: Stitch tool call is not authorized: ${toolName} changes Stitch state and no approved task is bound (Stitch read tools need none). To allow it, ${BIND_STEPS}`;
+}
+
+export function staleReason(cause?: string): string {
+  const detail = cause?.replace(/^Invalid UI delivery task: /, '').replace(/^Stitch task authorization is stale:? ?/, '');
+  return `${STITCH_GATE}: Stitch task authorization is stale${detail ? ` (${detail})` : ''}. Stitch mutations stay blocked until a current approved task is bound: ${BIND_STEPS}`;
+}
+
+function gateReason(error: unknown): string {
+  const message = error instanceof Error && error.message ? error.message : 'Stitch tool call is not authorized';
+  return message.startsWith(STITCH_GATE) ? message : `${STITCH_GATE}: ${message}; see ${GATE_DOC}`;
+}
 
 async function refreshBinding(binding: StitchBinding | undefined, requireApproved: boolean): Promise<StitchBinding | undefined> {
   if (!binding?.live) return binding;
-  try { await assertBindingCurrent({ repo: binding.repo, taskFile: binding.taskFile, digest: binding.authorizationDigest, requireApproved }); } catch {
+  try { await assertBindingCurrent({ repo: binding.repo, taskFile: binding.taskFile, digest: binding.authorizationDigest, requireApproved }); } catch (error) {
     binding.live = false; // mark the object that actually failed
+    binding.staleCause = error instanceof Error ? error.message : undefined;
   }
   return binding;
 }
@@ -32,7 +54,8 @@ export function registerStitchHooks(pi: ExtensionAPI, state: StitchBindingState)
       }
       if (!binding?.live || binding !== state.current) {
         if (STITCH_READS[event.toolName]) return undefined;
-        throw new Error(binding ? 'Stitch task authorization is stale' : 'Stitch tool call is not authorized');
+        if (!binding) throw new Error(unboundReason(event.toolName));
+        throw new Error(staleReason(binding.live ? 'the task was rebound while this call was being checked' : binding.staleCause));
       }
       const input = event.input;
       const projectId = stitchProjectIdFrom(input);
@@ -45,12 +68,12 @@ export function registerStitchHooks(pi: ExtensionAPI, state: StitchBindingState)
         // The grant is persisted pending but no dispatch will follow — roll it
         // back to consumed or it blocks every later mutation forever.
         await binding.policy.recordDispatchInterrupted({ toolCallId: event.toolCallId });
-        throw new Error('Stitch task authorization is stale');
+        throw new Error(staleReason(binding.live ? 'the task was rebound while this call was being authorized' : binding.staleCause));
       }
       calls.set(event.toolCallId, binding);
       return undefined;
     } catch (error) {
-      return { block: true, reason: error instanceof Error ? error.message : 'Stitch tool call is not authorized' };
+      return { block: true, reason: gateReason(error) };
     }
   });
   pi.on('tool_result', async (event) => {
@@ -76,7 +99,7 @@ export function registerStitchHooks(pi: ExtensionAPI, state: StitchBindingState)
         await op; // persistence failures still surface as a rejected result
       }
       binding.policy.settleCorrelation(event.toolCallId);
-      throw new Error('Stitch task authorization is stale');
+      throw new Error(staleReason(binding.staleCause));
     }
     if (binding.policy.classify(event.toolName) === 'mutation') {
       if (event.isError) await binding.policy.recordDispatchFailed({ toolCallId: event.toolCallId });
