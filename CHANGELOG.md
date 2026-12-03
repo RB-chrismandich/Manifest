@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Say what to do when the stitch-design ui-delivery gate blocks a Stitch
+  call (#956). Every block reason now names the stitch-design gate and
+  docs/OMP_UI_DELIVERY.md. An unbound mutation names the tool, says read
+  tools need no task, and gives the steps: launch OMP with
+  `UI_DELIVERY_APPROVED_TASK_SHA256` and
+  `UI_DELIVERY_ACTIVE_QUALIFICATION_SHA256`, then call `ui_delivery_status`
+  with the task file. A stale binding now says why (task state, digest mismatch,
+  or a changed file). The guide gains a "When a Stitch call is blocked"
+  section, including the reload limitation that OMP owns.
 - The weekly health report now checks the scheduler files the installer owns
   (#1012). An edited or deleted launchd plist, systemd timer or systemd
   service adds `scheduler_artifact_drift`, since the job stops after the next
