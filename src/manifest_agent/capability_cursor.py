@@ -66,7 +66,10 @@ def write_json_atomic(path: Path, document: dict) -> None:
 
 
 def adopt_legacy_cursor_mcp(
-    result: HarnessResult, *, env: Mapping[str, str] | None
+    result: HarnessResult,
+    *,
+    env: Mapping[str, str] | None,
+    key_path: Path | None = None,
 ) -> HarnessResult:
     """Recover ownership of exact catalog matches in the reserved namespace.
 
@@ -89,7 +92,7 @@ def adopt_legacy_cursor_mcp(
         raise CapabilityConflict("Cursor mcpServers must be a JSON object")
     catalog = load_mcp_catalog()
     entries = tuple(
-        owned_capability_entry("mcp", name, str(path), env=env)
+        owned_capability_entry("mcp", name, str(path), env=env, key_path=key_path)
         for name in names
         if (definition := catalog.get(name)) is not None
         and definition.transport == "http"

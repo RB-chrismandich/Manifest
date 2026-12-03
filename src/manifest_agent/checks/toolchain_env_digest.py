@@ -379,13 +379,28 @@ def _normalized_generated_path_bearers(
             return content
     if relative.startswith("bin/activate"):
         return content.replace(os.fsencode(root), b"<ENV>")
-    trampoline = b"'''exec' '" + os.fsencode(root / "bin" / "python")
-    if content.startswith(b"#!/bin/sh\n" + trampoline):
-        return content.replace(trampoline, b"'''exec' '<ENV>/bin/python", 1)
     if not relative.startswith("bin/") or not content.startswith(b"#!"):
         return content
-    prefix = b"#!" + os.fsencode(root / "bin" / "python")
-    if not content.startswith(prefix):
+    return _canonical_python_shebang(root, content)
+
+
+def _canonical_python_shebang(root: Path, content: bytes) -> bytes:
+    interpreter = os.fsencode(root / "bin" / "python")
+    if content.startswith(b"#!/bin/sh\n") and not any(
+        char in interpreter for char in (b"'", b"\r", b"\n")
+    ):
+        # uv switches to this exact prelude when the staging path is too long.
+        # Only the generated header is interchangeable; hash the entire body.
+        trampoline = (
+            b"#!/bin/sh\n'''exec' '" + interpreter + b"' \"$0\" \"$@\"\n' '''\n"
+        )
+        if content.startswith(trampoline):
+            return b"#!<ENV>/bin/python\n" + content[len(trampoline) :]
+    prefix = b"#!" + interpreter
+    # The kernel parses a direct shebang as words, not a quoted path.
+    if not content.startswith(prefix) or any(
+        char in interpreter for char in b" \t\r\n\v\f"
+    ):
         return content
     suffix = content[len(prefix) : len(prefix) + 1]
     if suffix not in {b"", b"\n", b" ", b"\t"}:
