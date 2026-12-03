@@ -12,13 +12,12 @@ provision` invocations cannot interleave a torn `manifest.json`.
 from __future__ import annotations
 
 import hashlib
-import urllib.parse
-import urllib.request
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from . import toolchain, toolchain_npm_cache
 from . import toolchain_materialize as materialize
+from .toolchain_download import default_fetcher
 from .toolchain_provision_env import provision_environment
 from .toolchain_provision_models import (
     OfflineValidationContext,
@@ -41,16 +40,6 @@ _IMPLEMENTED_KINDS = frozenset({"binary", "python-env", "node-env"})
 _ENV_KINDS = frozenset({"python-env", "node-env"})
 
 
-_TRUSTED_DOWNLOAD_HOSTS = frozenset({"example.invalid", "github.com", "nodejs.org"})
-_TRUSTED_REDIRECT_HOSTS = frozenset(
-    {
-        "github-releases.githubusercontent.com",
-        "objects.githubusercontent.com",
-        "release-assets.githubusercontent.com",
-    }
-)
-
-
 def _safe_relative(value: str) -> bool:
     path = Path(value)
     return bool(value) and not path.is_absolute() and ".." not in path.parts
@@ -62,22 +51,6 @@ def _safe_component(value: object) -> bool:
         and bool(value)
         and Path(value).name == value
         and value not in {".", ".."}
-    )
-
-
-def _safe_artifact_url(url: object) -> bool:
-    if not isinstance(url, str):
-        return False
-    if url.startswith("file://"):
-        return True
-    parsed = urllib.parse.urlsplit(url)
-    return (
-        parsed.scheme == "https"
-        and parsed.hostname in _TRUSTED_DOWNLOAD_HOSTS
-        and parsed.port is None
-        and not parsed.username
-        and not parsed.password
-        and not parsed.fragment
     )
 
 
@@ -94,35 +67,6 @@ def _valid_digest(value: object) -> bool:
         and len(value) == 64
         and all(char in "0123456789abcdef" for char in value)
     )
-
-
-class _RejectRedirects(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, request, fp, code, msg, headers, newurl):
-        target = urllib.parse.urlsplit(newurl)
-        if (
-            target.scheme != "https"
-            or target.hostname not in _TRUSTED_REDIRECT_HOSTS
-            or target.port is not None
-            or target.username
-            or target.password
-        ):
-            raise ValueError(f"toolchain download redirect rejected: {newurl}")
-        return super().redirect_request(request, fp, code, msg, headers, newurl)
-
-
-def default_fetcher(url: str) -> bytes:  # pragma: no cover - exercised only live
-    """Fetch a direct reviewed HTTPS artifact or a regular local test file."""
-    parsed = urllib.parse.urlsplit(url)
-    if parsed.scheme == "file":
-        path = Path(urllib.request.url2pathname(parsed.path))
-        if parsed.netloc or path.is_symlink() or not path.is_file():
-            raise ValueError(f"unsafe toolchain download URL: {url}")
-        return path.read_bytes()
-    if not _safe_artifact_url(url) or parsed.scheme != "https":
-        raise ValueError(f"unsafe toolchain download URL: {url}")
-    opener = urllib.request.build_opener(_RejectRedirects)
-    with opener.open(url, timeout=60) as response:
-        return response.read()
 
 
 def _provision_env_entry(
