@@ -186,7 +186,11 @@ def _inspect_scheduler(
             return
         expected = ("launchd_plist",)
     elif kind == "systemd":
-        if scheduler.get("unit") != SYSTEMD_UNIT_NAME:
+        if (
+            scheduler.get("unit") != SYSTEMD_UNIT_NAME
+            or scheduler.get("timer") != f"{SYSTEMD_UNIT_NAME}.timer"
+            or scheduler.get("service") != f"{SYSTEMD_UNIT_NAME}.service"
+        ):
             _add_finding(findings, "scheduler_metadata_malformed", "installation")
             return
         expected = ("systemd_timer", "systemd_service")

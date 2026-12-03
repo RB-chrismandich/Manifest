@@ -215,6 +215,18 @@ def test_health_report_does_not_treat_unscheduled_install_as_healthy(
         {"kind": "launchd", "managed_by": "someone-else"},
         {"kind": "launchd", "managed_by": "manifest-health-reporting", "label": "x"},
         {"kind": "systemd", "managed_by": "manifest-health-reporting", "unit": "x"},
+        {
+            "kind": "systemd",
+            "managed_by": "manifest-health-reporting",
+            "unit": "manifest-health-report",
+        },
+        {
+            "kind": "systemd",
+            "managed_by": "manifest-health-reporting",
+            "unit": "manifest-health-report",
+            "timer": "manifest-health-report.timer",
+            "service": "other.service",
+        },
         {"kind": [], "managed_by": "manifest-health-reporting"},
         {"kind": {}, "managed_by": "manifest-health-reporting"},
     ),
