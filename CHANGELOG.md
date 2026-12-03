@@ -6,10 +6,19 @@
   call (#956). Every block reason now names the stitch-design gate and
   docs/OMP_UI_DELIVERY.md. An unbound mutation names the tool, says read
   tools need no task, and gives the steps: launch OMP with
-  `UI_DELIVERY_APPROVED_TASK_SHA256`, then call `ui_delivery_status` with
-  the task file. A stale binding now says why (task state, digest mismatch,
+  `UI_DELIVERY_APPROVED_TASK_SHA256` and
+  `UI_DELIVERY_ACTIVE_QUALIFICATION_SHA256`, then call `ui_delivery_status`
+  with the task file. A stale binding now says why (task state, digest mismatch,
   or a changed file). The guide gains a "When a Stitch call is blocked"
   section, including the reload limitation that OMP owns.
+- The weekly health report now checks the scheduler files the installer owns
+  (#1012). An edited or deleted launchd plist, systemd timer or systemd
+  service adds `scheduler_artifact_drift`, since the job stops after the next
+  reload or reboot while earlier reports still look healthy. An install with
+  no scheduler adds `scheduler_not_installed`, a transient systemd-run timer
+  from an older install adds `scheduler_not_persistent`, and unreadable
+  scheduler metadata adds `scheduler_metadata_malformed`. Each of these marks
+  the report degraded.
 - `/help` search now splits a multi-word query into words and returns
   commands that contain all of them, in any order, so "stale branches" finds
   `manifest-forge:branch-clean` (#1003). A one-word query matches as before.

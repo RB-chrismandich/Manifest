@@ -216,6 +216,9 @@ def _write_health_installation(
     wrapper = Path(env["HOME"]) / ".claude/scripts/mcp_health_check.sh"
     wrapper.parent.mkdir(parents=True)
     wrapper.write_text("#!/bin/sh\n", encoding="utf-8")
+    plist = Path(env["HOME"]) / "Library/LaunchAgents/com.manifest.health-report.plist"
+    plist.parent.mkdir(parents=True)
+    plist.write_text("<plist/>\n", encoding="utf-8")
     health_state = Path(env["XDG_STATE_HOME"]) / "manifest/health"
     health_state.mkdir(parents=True)
     (health_state / "installation.json").write_text(
@@ -233,6 +236,13 @@ def _write_health_installation(
                 "files": _runtime_file_rows(runtime_root),
                 "omp_extension": file_row(extension),
                 "claude_wrapper": file_row(wrapper),
+                "scheduler": {
+                    "kind": "launchd",
+                    "managed_by": "manifest-health-reporting",
+                    "label": "com.manifest.health-report",
+                    "domain": "gui/501",
+                },
+                "launchd_plist": file_row(plist),
             }
         ),
         encoding="utf-8",
