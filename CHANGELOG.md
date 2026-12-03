@@ -10,6 +10,9 @@
   from an older install adds `scheduler_not_persistent`, and unreadable
   scheduler metadata adds `scheduler_metadata_malformed`. Each of these marks
   the report degraded.
+- `/help` search now splits a multi-word query into words and returns
+  commands that contain all of them, in any order, so "stale branches" finds
+  `manifest-forge:branch-clean` (#1003). A one-word query matches as before.
 
 - Bump the eight domain bundles from 0.9.1 to 0.9.2 (patch: the manifest-ops
   contract's Antigravity hook declarations changed), so the release workflow
