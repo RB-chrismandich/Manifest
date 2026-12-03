@@ -421,3 +421,31 @@ def test_tools_skill_ref_preserves_qualified_mapping_semantics(
     assert rewritten == "Run /manifest-code-quality:project-verify."
     assert seen == ["project-verify"]
     assert unknown == []
+
+
+def test_agy_save_hooks_are_on_demand_not_degraded(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    """agy runs version-pin and compose-commandments only as on-demand skills.
+
+    That is an expected limitation, so the extension view lists them under
+    ``on_demand`` with a reason that points at pre-commit and CI, never under
+    ``degraded`` (which read as a broken install).
+    """
+    render_views(repo_root, output_root=tmp_path, check=False)
+    view = json.loads(
+        (tmp_path / "manifest-ops/antigravity-extension.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    on_demand = {
+        record["component_id"]: record for record in view["compatibility"]["on_demand"]
+    }
+    degraded = {record["component_id"] for record in view["compatibility"]["degraded"]}
+
+    assert set(on_demand) == {"compose-commandments", "version-pin"}
+    assert not degraded & set(on_demand)
+    for record in on_demand.values():
+        assert record["mode"] == "on_demand"
+        assert "never on save" in record["reason"]
+        assert "pre-commit" in record["reason"]

@@ -2,6 +2,48 @@
 
 ## Unreleased
 
+- Say what to do when the stitch-design ui-delivery gate blocks a Stitch
+  call (#956). Every block reason now names the stitch-design gate and
+  docs/OMP_UI_DELIVERY.md. An unbound mutation names the tool, says read
+  tools need no task, and gives the steps: launch OMP with
+  `UI_DELIVERY_APPROVED_TASK_SHA256` and
+  `UI_DELIVERY_ACTIVE_QUALIFICATION_SHA256`, then call `ui_delivery_status`
+  with the task file. A stale binding now says why (task state, digest mismatch,
+  or a changed file). The guide gains a "When a Stitch call is blocked"
+  section, including the reload limitation that OMP owns.
+- The weekly health report now checks the scheduler files the installer owns
+  (#1012). An edited or deleted launchd plist, systemd timer or systemd
+  service adds `scheduler_artifact_drift`, since the job stops after the next
+  reload or reboot while earlier reports still look healthy. An install with
+  no scheduler adds `scheduler_not_installed`, a transient systemd-run timer
+  from an older install adds `scheduler_not_persistent`, and unreadable
+  scheduler metadata adds `scheduler_metadata_malformed`. Each of these marks
+  the report degraded.
+- `/help` search now splits a multi-word query into words and returns
+  commands that contain all of them, in any order, so "stale branches" finds
+  `manifest-forge:branch-clean` (#1003). A one-word query matches as before.
+
+- Bump the eight domain bundles from 0.9.1 to 0.9.2 (patch: the manifest-ops
+  contract's Antigravity hook declarations changed), so the release workflow
+  publishes the on-demand reporting below. 0.9.1 was published before this
+  change landed, and the workflow skips a version that is already out. The
+  ADHD addon stays at 0.2.8.
+
+- Stop reporting Antigravity (agy) as DEGRADED because version-pin and
+  compose-commandments have no save hook there. A new `on_demand` component
+  mode marks a check the harness runs only when its skill is invoked: the
+  harness stays READY, and the report adds a `limitation:` line (JSON:
+  `limitations`) saying the check never runs on save and pointing at
+  pre-commit or CI. A broken install still reports DEGRADED. The capability
+  matrix shows these cells as `ON-DEMAND(...)`. Codex, Devin and OMP keep
+  their existing `degraded` declarations for now.
+- Run the same two checks outside the editor. `.pre-commit-hooks.yaml` lets
+  any repository add `version-pin` (blocking `--check`; needs pip, docker and
+  network to resolve pins) and `compose-commandments` (blocking `--strict`,
+  offline, needs PyYAML). This repository's own pre-commit config, which the
+  CI changed-files gate runs, now runs compose-commandments as a blocking hook
+  and version-pin warn-only, since `tests/requirements-*.txt` carry no hashes
+  yet.
 - Bump the eight domain bundles from 0.9.0 to 0.9.1 (patch: a skill script
   changed), so the release workflow publishes the smoke agent's move to
   browser-use 1.0 and the Click 8.5.1 minimum (#1113). 0.9.0 was published

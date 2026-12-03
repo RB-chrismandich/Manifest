@@ -618,5 +618,5 @@
     "skills/test-pin-bug",
     "skills/test-vary-fixtures"
   ],
-  "version": "0.9.1"
+  "version": "0.9.2"
 }

@@ -317,4 +317,7 @@ def _combine(harness, results):
         declared_degradations=tuple(
             value for item in results for value in item.declared_degradations
         ),
+        limitations=tuple(
+            dict.fromkeys(value for item in results for value in item.limitations)
+        ),
     )

@@ -296,9 +296,13 @@ def test_ops_contract_declares_runtime_and_explicit_hook_cells(
         assert set(hook.compatibility) == {*HARNESSES, "omp"}
         assert hook.compatibility["claude"].mode == "native"
         assert hook.compatibility["cursor"].mode == "generated"
-        for harness in {"codex", "antigravity", "devin"}:
+        for harness in {"codex", "devin"}:
             assert hook.compatibility[harness].mode == "degraded"
             assert hook.compatibility[harness].reason
+        # Antigravity has no save hook; the check runs only when its skill
+        # is invoked, which is an expected limitation, not a broken install.
+        assert hook.compatibility["antigravity"].mode == "on_demand"
+        assert hook.compatibility["antigravity"].reason
         assert hook.compatibility["omp"].mode == "degraded"
         assert hook.compatibility["omp"].reason
     assert contract.capabilities.executables[CapabilityTier.REQUIRED] == (
@@ -349,7 +353,7 @@ def test_generated_ops_views_represent_every_hook_harness(ops_bundle: Path) -> N
         "claude": "native",
         "codex": "degraded",
         "cursor": "generated",
-        "antigravity": "degraded",
+        "antigravity": "on_demand",
         "devin": "degraded",
     }
     for harness, mode in expected_modes.items():
@@ -360,7 +364,7 @@ def test_generated_ops_views_represent_every_hook_harness(ops_bundle: Path) -> N
             and record["component_id"] == "version-pin"
         )
         assert hook["mode"] == mode
-        if mode == "degraded":
+        if mode in {"degraded", "on_demand"}:
             assert hook["reason"]
 
 

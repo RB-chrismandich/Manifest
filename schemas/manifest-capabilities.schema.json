@@ -54,6 +54,7 @@
                         "generated",
                         "imported",
                         "not_applicable",
+                        "on_demand",
                         "degraded",
                         "unsupported"
                     ]
@@ -63,7 +64,7 @@
             "allOf": [
                 {
                     "if": {
-                        "properties": {"mode": {"enum": ["degraded", "unsupported", "not_applicable"]}}
+                        "properties": {"mode": {"enum": ["degraded", "unsupported", "not_applicable", "on_demand"]}}
                     },
                     "then": {"required": ["reason"]},
                     "else": {"not": {"required": ["reason"]}}

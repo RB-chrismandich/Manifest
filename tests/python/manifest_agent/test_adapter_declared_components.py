@@ -311,6 +311,46 @@ def test_explicit_component_degradation_is_degraded_with_exact_reason(
     assert result.capabilities["manifest-workspace:agent:executor"] == "degraded"
 
 
+def test_on_demand_component_is_a_limitation_not_a_degradation(
+    desired: DesiredState, complete_evidence: set[str]
+) -> None:
+    """A check the harness runs only when invoked is an expected limitation.
+
+    It must not lower the state (that read as a broken install for agy), and it
+    must still be reported, so nobody assumes the check runs on save.
+    """
+    contract = desired.contracts[0]
+    reason = "runs only when the skill is invoked, never on save; use pre-commit or CI"
+    on_demand_agent = Component(
+        "executor",
+        "agents/executor.md",
+        {"claude": CompatibilityStatus("on_demand", reason)},
+    )
+    changed_contract = BundleContract(
+        **{
+            **contract.__dict__,
+            "components": Components(
+                **{**contract.components.__dict__, "agents": (on_demand_agent,)}
+            ),
+        }
+    )
+    changed_desired = DesiredState(
+        **{**desired.__dict__, "contracts": (changed_contract,)}
+    )
+    complete_evidence.remove("manifest-workspace:agent:executor")
+
+    result = verify_declared_components("claude", changed_desired, complete_evidence)
+
+    assert result.state is ResultState.READY
+    assert result.errors == ()
+    assert result.declared_degradations == ()
+    assert result.limitations == (reason,)
+    assert result.capabilities["manifest-workspace:agent:executor"] == "on-demand"
+    combined = combine_results(result, result)
+    assert combined.state is ResultState.READY
+    assert combined.limitations == (reason,)
+
+
 def test_explicit_required_component_unsupported_is_blocked_independently(
     desired: DesiredState, complete_evidence: set[str]
 ) -> None:
