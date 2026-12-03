@@ -10,6 +10,9 @@
   the task file. A stale binding now says why (task state, digest mismatch,
   or a changed file). The guide gains a "When a Stitch call is blocked"
   section, including the reload limitation that OMP owns.
+- `/help` search now splits a multi-word query into words and returns
+  commands that contain all of them, in any order, so "stale branches" finds
+  `manifest-forge:branch-clean` (#1003). A one-word query matches as before.
 
 - Bump the eight domain bundles from 0.9.1 to 0.9.2 (patch: the manifest-ops
   contract's Antigravity hook declarations changed), so the release workflow

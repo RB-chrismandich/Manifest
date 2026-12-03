@@ -33,6 +33,25 @@ def load_catalog() -> dict:
     return document
 
 
+SEARCH_FIELDS = ("name", "qualified_name", "description", "category")
+
+
+def query_terms(query: str) -> list[str]:
+    """Split a query into case-folded terms; whitespace separates terms."""
+    return query.casefold().split()
+
+
+def matches(item: dict, query: str) -> bool:
+    """True when every query term appears in the command's searchable text.
+
+    Terms match in any order and anywhere in name, qualified name, description
+    or category, so "stale branches" finds a command described as pruning
+    "stale git branches". A blank query matches everything.
+    """
+    haystack = " ".join(str(item.get(field, "")) for field in SEARCH_FIELDS).casefold()
+    return all(term in haystack for term in query_terms(query))
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
@@ -44,16 +63,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.category:
         commands = [item for item in commands if item.get("category") == args.category]
     if args.query:
-        query = args.query.casefold()
-        commands = [
-            item
-            for item in commands
-            if query
-            in " ".join(
-                str(item.get(field, ""))
-                for field in ("name", "qualified_name", "description", "category")
-            ).casefold()
-        ]
+        commands = [item for item in commands if matches(item, args.query)]
     if args.json:
         print(json.dumps({**catalog, "commands": commands}, indent=2, sort_keys=True))
         return 0
