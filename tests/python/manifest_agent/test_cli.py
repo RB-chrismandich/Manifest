@@ -118,6 +118,42 @@ def test_json_report_is_stable_and_machine_readable(monkeypatch):
     )
 
 
+def test_on_demand_limitation_reports_ready_with_a_limitation_line(monkeypatch):
+    limitation = "version-pin runs only when the skill is invoked, never on save"
+    report = ServiceReport(
+        "inspect",
+        ResultState.READY,
+        {
+            "antigravity": HarnessResult(
+                "antigravity",
+                ResultState.READY,
+                ("manifest-ops",),
+                {"manifest-ops:hook:version-pin": "on-demand"},
+                limitations=(limitation,),
+            )
+        },
+    )
+
+    class FakeService:
+        def reconcile(self, apply=False):
+            return report
+
+    monkeypatch.setattr(cli_module, "_service", lambda **options: FakeService())
+
+    text = CliRunner().invoke(cli_module.cli, ["reconcile"])
+    serialized = report.to_dict()
+
+    assert text.exit_code == 0
+    assert "  antigravity: READY" in text.output
+    assert f"    limitation: {limitation}" in text.output
+    assert "DEGRADED" not in text.output
+    assert serialized["state"] == "READY"
+    harness = serialized["harnesses"]["antigravity"]
+    assert harness["limitations"] == [limitation]
+    assert harness["errors"] == []
+    assert harness["converged"] is True
+
+
 def test_blocked_json_report_has_nonzero_exit_without_extra_output(monkeypatch):
     report = ServiceReport("uninstall", ResultState.BLOCKED, {})
 

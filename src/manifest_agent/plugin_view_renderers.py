@@ -195,7 +195,10 @@ def _declared_degradation(
 def _add_record(
     records: dict[str, list[dict[str, str]]], mode: str, record: dict[str, str]
 ) -> None:
-    key = mode if mode in _RENDERABLE_MODES else "degraded"
+    # on_demand stays its own key: it is an expected harness limitation (the check
+    # runs only when invoked), and folding it into "degraded" would report a
+    # working install as a broken one.
+    key = mode if mode in _RENDERABLE_MODES or mode == "on_demand" else "degraded"
     records.setdefault(key, []).append(record)
 
 

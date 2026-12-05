@@ -112,6 +112,13 @@
           "reason": "claude native manifest cannot encode runtime component 'learning-capture-seed' at 'skills/learning-capture/data'"
         },
         {
+          "component_id": "native-observer-runtime",
+          "component_type": "runtime",
+          "mode": "degraded",
+          "path": "runtime/observer",
+          "reason": "claude native manifest cannot encode runtime component 'native-observer-runtime' at 'runtime/observer'"
+        },
+        {
           "component_id": "pr-smoke-scripts",
           "component_type": "runtime",
           "mode": "degraded",
@@ -263,5 +270,5 @@
     "./skills/test-isolate-ambient",
     "./skills/token-conserve"
   ],
-  "version": "0.9.0"
+  "version": "0.9.2"
 }

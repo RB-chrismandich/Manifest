@@ -11,7 +11,6 @@ from typing import Any
 
 import click
 
-from manifest_agent.board.cli import board
 from manifest_agent.checks.cli import check, check_aggregate
 from manifest_agent.checks.toolchain_cli import provision
 from manifest_agent.hooks.cli import hook
@@ -19,6 +18,14 @@ from manifest_agent.models import ResultState
 from manifest_agent.protection_cli import branch_protection
 from manifest_agent.service import HARNESS_ORDER, ManifestService, ServiceReport
 from manifest_agent.skill_run import SkillRunExecutionError, execute_skill_command
+
+try:
+    from manifest_agent.board.cli import board
+except ModuleNotFoundError as err:
+    # The observer runtime bundle ships without the Todoist board package.
+    if err.name != "manifest_agent.board":
+        raise
+    board = None
 
 
 @click.group()
@@ -31,7 +38,8 @@ cli.add_command(check_aggregate)
 cli.add_command(provision)
 cli.add_command(hook)
 cli.add_command(branch_protection)
-cli.add_command(board)
+if board is not None:
+    cli.add_command(board)
 
 
 def _lifecycle_options(command: Callable[..., Any]) -> Callable[..., Any]:
@@ -95,6 +103,8 @@ def _emit(context: click.Context, report: ServiceReport, as_json: bool) -> None:
                 click.echo(f"    error: {error}")
             for warning in result.warnings:
                 click.echo(f"    warning: {warning}")
+            for limitation in result.limitations:
+                click.echo(f"    limitation: {limitation}")
         for note in report.notes:
             click.echo(f"  note: {note}")
         for error in report.errors:
@@ -138,6 +148,33 @@ def reconcile(context: click.Context, apply: bool, **options: Any) -> None:
     """Inspect or repair the current installation."""
     service = _service(**options)
     _emit(context, service.reconcile(apply=apply), options["as_json"])
+
+
+@cli.command("observe-native")
+@click.option(
+    "--source-root",
+    type=click.Path(path_type=Path, exists=True, file_okay=False),
+    help="Use local contracts from a repository checkout.",
+)
+@click.option("--json", "as_json", is_flag=True, help="Emit stable JSON.")
+@click.option(
+    "--receipt",
+    type=click.Path(path_type=Path),
+    help="Exact installation receipt to observe.",
+)
+def observe_native(
+    source_root: Path | None, as_json: bool, receipt: Path | None
+) -> None:
+    """Inspect installed native state without release acquisition or repair."""
+    from manifest_agent.native_observation import observe_native_state
+
+    result = observe_native_state(source_root=source_root, receipt_path=receipt)
+    if as_json:
+        click.echo(json.dumps(result, indent=2, sort_keys=True))
+    else:
+        click.echo(f"native observation: {result.get('state', 'BLOCKED')}")
+    if result.get("errors"):
+        raise click.exceptions.Exit(1)
 
 
 @cli.command()

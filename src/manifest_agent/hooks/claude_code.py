@@ -66,18 +66,22 @@ def _validate(payload: dict, event: str) -> None:
         core.reject_traversal(tool_input["file_path"], "tool_input.file_path")
 
 
+def _pre_tool_use(decision: str, reason: str) -> dict:
+    return {
+        "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": decision,
+            "permissionDecisionReason": reason,
+        }
+    }
+
+
 def _format(event: str, outcome: core.AdapterOutcome) -> dict:
     if outcome.coverage == "unsupported":
         return {"coverage": "unsupported"}
     blocked = outcome.action == "block"
     if event == "PreToolUse":
-        return {
-            "hookSpecificOutput": {
-                "hookEventName": "PreToolUse",
-                "permissionDecision": "deny" if blocked else "allow",
-                "permissionDecisionReason": outcome.reason,
-            }
-        }
+        return _pre_tool_use("deny" if blocked else "allow", outcome.reason)
     if event in ("PostToolUse", "PostToolUseFailure"):
         body: dict = {"hookSpecificOutput": {"hookEventName": event}}
         if blocked:
@@ -120,6 +124,11 @@ def main(argv: list[str]) -> int:
         if event == "TaskCompleted":
             print(reason, file=sys.stderr)
             return 2
+        if event == "PreToolUse":
+            # PreToolUse ignores a top-level decision; only permissionDecision
+            # denies, so a payload that fails validation must fail closed here.
+            print(json.dumps(_pre_tool_use("deny", reason)))
+            return 0
         print(json.dumps({"decision": "block", "reason": reason}))
         return 0
     if event == "TaskCompleted":

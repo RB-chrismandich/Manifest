@@ -21,7 +21,7 @@ from manifest_agent.ownership import (
     owned_capability_entry,
 )
 from manifest_agent.service import ManifestService
-from manifest_agent.service_state import build_receipt
+from manifest_agent.service_state import build_receipt, with_source_fingerprints
 from manifest_agent.state import StateError, read_receipt, write_receipt_atomic
 from tests.python.manifest_agent.test_adapter_cursor import (
     QueueRunner,
@@ -46,23 +46,30 @@ def service_factory(tmp_path):
     return make_service_factory(tmp_path)
 
 
-@pytest.fixture
-def cursor_service(tmp_path, monkeypatch):
-    desired = _cursor_desired(tmp_path)
+@pytest.fixture(params=("state/manifest", "custom"), ids=("xdg", "custom"))
+def cursor_service(tmp_path, monkeypatch, request):
+    # Keep the fingerprinted release separate from mutable receipt and MCP state.
+    release_root = tmp_path / "release"
+    release_root.mkdir()
+    desired = with_source_fingerprints(_cursor_desired(release_root))
+    state_home = tmp_path / "state"
+    monkeypatch.setenv("XDG_STATE_HOME", str(state_home))
     runner = QueueRunner([])
     adapter = CursorAdapter(
         runner=runner,
         which=lambda name: name,
-        env={"HOME": str(tmp_path), "XDG_STATE_HOME": str(tmp_path / "state")},
+        env={"HOME": str(tmp_path), "XDG_STATE_HOME": str(state_home)},
         repository_url=desired.repository_url,
     )
     service = ManifestService(
         adapters={"cursor": adapter},
         harnesses=("all",),
-        receipt_path=tmp_path / "state/manifest/installation.json",
+        receipt_path=tmp_path / request.param / "installation.json",
     )
     monkeypatch.setattr(service, "_desired_state", lambda *_args: (desired, None))
-    return service, desired, runner
+    yield service, desired, runner
+    if request.param == "custom":
+        assert not (state_home / "manifest/ownership.key").exists()
 
 
 @pytest.fixture
@@ -183,7 +190,7 @@ def test_cursor_failed_legacy_adoption_keeps_receipt_retryable(
 ):
     service, desired, runner, path = legacy_cursor
 
-    def fail_adoption(_result, *, env):
+    def fail_adoption(_result, *, env, key_path):
         raise OSError("Authorization: Bearer fixture-private")
 
     with monkeypatch.context() as patch:
@@ -283,17 +290,11 @@ def test_cursor_legacy_reconcile_refreshes_receipt_and_uninstall(
     )
     path = tmp_path / ".cursor/mcp.json"
     path.parent.mkdir()
-    path.write_text(
-        json.dumps(
-            {
-                "mcpServers": {
-                    **original["mcpServers"],
-                    "manifest-context7": legacy_entry,
-                }
-            }
-        ),
-        encoding="utf-8",
-    )
+    legacy_servers = {
+        **original["mcpServers"],
+        "manifest-context7": legacy_entry,
+    }
+    path.write_text(json.dumps({"mcpServers": legacy_servers}), encoding="utf-8")
     legacy = HarnessResult(
         "cursor", ResultState.DEGRADED, (), {"marketplace:manifest": "verified"}
     )

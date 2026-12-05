@@ -4,22 +4,6 @@
   "harnesses": {
     "antigravity": {
       "compatibility": {
-        "degraded": [
-          {
-            "component_id": "compose-commandments",
-            "component_type": "hooks",
-            "mode": "degraded",
-            "path": "hooks/compose-commandments.json",
-            "reason": "Antigravity exposes the on-demand docker-compose-commandments skill but has no native file-save hook surface."
-          },
-          {
-            "component_id": "version-pin",
-            "component_type": "hooks",
-            "mode": "degraded",
-            "path": "hooks/version-pin.json",
-            "reason": "Antigravity exposes the on-demand version-pin skill but has no native file-save hook surface."
-          }
-        ],
         "imported": [
           {
             "component_id": "ci-setup-templates",
@@ -44,6 +28,22 @@
             "component_type": "runtime",
             "mode": "imported",
             "path": "runtime/references"
+          }
+        ],
+        "on_demand": [
+          {
+            "component_id": "compose-commandments",
+            "component_type": "hooks",
+            "mode": "on_demand",
+            "path": "hooks/compose-commandments.json",
+            "reason": "Antigravity has no file-save hook, so compose-commandments runs only when the docker-compose-commandments skill is invoked, never on save. For automatic checks, run the compose-commandments pre-commit hook or CI."
+          },
+          {
+            "component_id": "version-pin",
+            "component_type": "hooks",
+            "mode": "on_demand",
+            "path": "hooks/version-pin.json",
+            "reason": "Antigravity has no file-save hook, so version-pin runs only when the version-pin skill is invoked, never on save. For automatic checks, run the version-pin pre-commit hook or CI."
           }
         ]
       },
@@ -438,5 +438,5 @@
     "skills/renovate-config",
     "skills/version-pin"
   ],
-  "version": "0.9.0"
+  "version": "0.9.2"
 }

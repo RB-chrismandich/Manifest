@@ -24,7 +24,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
       - name: Set up Python 3.9
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7
         with:
           python-version: "3.9"
       - name: Install pinned hook dependency
@@ -118,7 +118,7 @@ jobs:
       # --- YAML validation with Python ---
 
       - name: Set up Python
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7
         with:
           python-version: "3.14"
 
@@ -292,7 +292,7 @@ jobs:
       # --- Python tests ---
 
       - name: Set up Python
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7
         with:
           python-version: "3.14"
           cache: pip
@@ -306,6 +306,35 @@ jobs:
         run: |
           pip install -e ./configs/claude/scripts/manifest_model_policy
           pip install -r tests/requirements-ci.txt -r tests/requirements-runtime.txt .
+
+      - name: Prepare locked archive observer test fixtures
+        run: |
+          set -euo pipefail
+          # Public-launch and materialization tests require real isolation.
+          sudo apt-get update -qq
+          sudo apt-get install -y bubblewrap
+          bwrap --bind / / --dev /dev --unshare-net -- sh -c 'cat </dev/null'
+
+          project=plugins/manifest-workspace/runtime/observer
+          fixture="$(mktemp -d "$RUNNER_TEMP/observer-fixtures.XXXXXXXX")"
+          lock="$project/uv-toolchain.lock.json"
+          pin="$(jq -ec '.tools.uv.platforms["linux-x64"]' "$lock")"
+          archive="$fixture/uv.tar.gz"
+          curl -fsSL --max-time 120 -o "$archive" "$(jq -er .url <<<"$pin")"
+          printf '%s  %s\n' "$(jq -er .sha256 <<<"$pin")" "$archive" | sha256sum -c -
+          member="$(jq -er .path_in_archive <<<"$pin")"
+          tar -xzf "$archive" -C "$fixture" -- "$member"
+          locked_uv="$fixture/$member"
+          printf '%s  %s\n' "$(jq -er .exe_sha256 <<<"$pin")" "$locked_uv" | sha256sum -c -
+          "$locked_uv" export --project "$project" --frozen --no-emit-project \
+            --output-file "$fixture/requirements.txt"
+          python -m pip --isolated download --index-url https://pypi.org/simple \
+            --require-hashes --only-binary=:all: --dest "$fixture/wheels" \
+            --requirement "$fixture/requirements.txt"
+          {
+            printf 'MANIFEST_TEST_UV_ARCHIVE=%s\n' "$archive"
+            printf 'MANIFEST_TEST_OBSERVER_WHEELS=%s\n' "$fixture/wheels"
+          } >> "$GITHUB_ENV"
 
       - name: Run Python tests (if any exist)
         run: |
@@ -364,7 +393,7 @@ jobs:
       # without it both steps silently skip and drift would pass unnoticed
       # (spec 362 T015; spec 2026-07-11 cursor-feature-parity WS-1).
       - name: Set up Python
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7
         with:
           python-version: "3.14"
 

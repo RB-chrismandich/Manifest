@@ -192,3 +192,34 @@ def test_claude_code_stop_maps_full_and_pretooluse_maps_quick():
     assert claude_code.EVENT_PROFILE["PreToolUse"] == "quick"
     assert claude_code.EVENT_PROFILE["PostToolUse"] == "quick"
     assert claude_code.EVENT_PROFILE["SessionStart"] is None
+
+
+def _assert_pre_tool_use_denied(body: dict) -> str:
+    hook = body.get("hookSpecificOutput")
+    assert isinstance(hook, dict), f"expected hookSpecificOutput, got {body!r}"
+    assert hook["hookEventName"] == "PreToolUse"
+    assert hook["permissionDecision"] == "deny"
+    assert "decision" not in body
+    return str(hook["permissionDecisionReason"]).lower()
+
+
+def test_claude_code_pretooluse_traversal_fails_closed(hook_harness):
+    payload = {
+        "cwd": str(hook_harness.root),
+        "session_id": "s1",
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Write",
+        "tool_input": {"file_path": "../../etc/passwd"},
+    }
+    result = hook_harness.invoke("claude-code", "PreToolUse", payload)
+    reason = _assert_pre_tool_use_denied(_stdout_json(result))
+    assert "file_path" in reason and "traversal" in reason
+    assert not hook_harness.receipts()
+
+
+def test_claude_code_pretooluse_malformed_json_fails_closed(hook_harness):
+    result = hook_harness.invoke("claude-code", "PreToolUse", b"{not json")
+    assert result.returncode == 0
+    reason = _assert_pre_tool_use_denied(_stdout_json(result))
+    assert "json" in reason
+    assert not hook_harness.receipts()

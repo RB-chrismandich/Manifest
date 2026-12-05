@@ -14,47 +14,13 @@ from pathlib import Path
 import pytest
 
 from manifest_agent.contracts import load_contract
-
-
-@pytest.fixture
-def repo_root() -> Path:
-    return Path(__file__).resolve().parents[3]
-
-
-@pytest.fixture
-def workspace_bundle(repo_root: Path) -> Path:
-    return repo_root / "plugins" / "manifest-workspace"
-
-
-def _isolated_env(tmp_path: Path) -> dict[str, str]:
-    home = tmp_path / "home"
-    state = tmp_path / "state"
-    data = tmp_path / "data"
-    config = tmp_path / "config"
-    for path in (home, state, data, config):
-        path.mkdir(parents=True)
-    return {
-        **os.environ,
-        "HOME": str(home),
-        "XDG_STATE_HOME": str(state),
-        "XDG_DATA_HOME": str(data),
-        "XDG_CONFIG_HOME": str(config),
-        "UV_NO_NETWORK": "1",
-        "PYTHONDONTWRITEBYTECODE": "1",
-    }
-
-
-def _run(
-    script: Path, *args: str, env: dict[str, str], cwd: Path
-) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [sys.executable, "-B", str(script), *args],
-        cwd=cwd,
-        env=env,
-        text=True,
-        capture_output=True,
-        check=False,
-    )
+from tests.python.plugin_runtime.workspace_runtime_helpers import _isolated_env, _run
+from tests.python.plugin_runtime.workspace_runtime_helpers import (
+    repo_root as _repo_root,  # noqa: F401 - register the pytest fixture
+)
+from tests.python.plugin_runtime.workspace_runtime_helpers import (
+    workspace_bundle as _workspace_bundle_fixture,  # noqa: F401 - register the pytest fixture
+)
 
 
 def test_learning_capture_defaults_to_xdg_data(
@@ -181,45 +147,64 @@ def test_generated_catalog_covers_all_domain_skills(
     )
 
 
-def test_env_check_reads_only_xdg_receipt_and_native_inventories(
+@pytest.mark.parametrize(
+    "query", ["stale branches", "branches stale", "STALE Branches"]
+)
+def test_help_catalog_matches_every_query_term_in_any_order(
+    workspace_bundle: Path, tmp_path: Path, query: str
+) -> None:
+    env = _isolated_env(tmp_path)
+    script = workspace_bundle / "skills/help/scripts/command_catalog.py"
+
+    result = _run(script, query, "--json", env=env, cwd=tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    names = [item["qualified_name"] for item in json.loads(result.stdout)["commands"]]
+    assert "manifest-forge:branch-clean" in names
+    # Every hit carries both terms; a term alone is not enough.
+    for item in json.loads(result.stdout)["commands"]:
+        text = " ".join(
+            str(item.get(field, ""))
+            for field in ("name", "qualified_name", "description", "category")
+        ).casefold()
+        assert "stale" in text and "branches" in text
+
+
+def test_help_catalog_multi_word_search_keeps_category_and_limit(
     workspace_bundle: Path, tmp_path: Path
 ) -> None:
     env = _isolated_env(tmp_path)
-    receipt = Path(env["XDG_STATE_HOME"]) / "manifest/installation.json"
-    receipt.parent.mkdir(parents=True)
-    receipt.write_text(
-        json.dumps({"schema_version": 1, "harnesses": {"claude": {"ok": True}}}),
-        encoding="utf-8",
+    script = workspace_bundle / "skills/help/scripts/command_catalog.py"
+
+    filtered = _run(
+        script,
+        "stale branches",
+        "--category",
+        "security",
+        "--json",
+        env=env,
+        cwd=tmp_path,
     )
-    script = workspace_bundle / "skills/env-check/scripts/env_check.py"
+    assert filtered.returncode == 0, filtered.stderr
+    assert json.loads(filtered.stdout)["commands"] == []
 
-    result = _run(script, "--json", env=env, cwd=tmp_path)
+    limited = _run(script, "stale branches", "--limit", "1", env=env, cwd=tmp_path)
+    assert limited.returncode == 0, limited.stderr
+    lines = limited.stdout.splitlines()
+    assert lines[0].startswith("/manifest-forge:branch-clean ")
+    assert lines[-1].startswith("... 1 more")
 
-    assert result.returncode == 0, result.stderr
-    report = json.loads(result.stdout)
-    assert report["receipt"]["path"] == str(receipt)
-    assert report["status"] in {"ok", "degraded"}
 
-
-def test_deploy_reconcile_is_read_only_and_reports_repair_required(
+def test_help_catalog_reports_no_match_when_one_term_is_missing(
     workspace_bundle: Path, tmp_path: Path
 ) -> None:
     env = _isolated_env(tmp_path)
-    receipt = Path(env["XDG_STATE_HOME"]) / "manifest/installation.json"
-    receipt.parent.mkdir(parents=True)
-    receipt.write_text(
-        json.dumps({"schema_version": 1, "harnesses": {"claude": {"plugins": []}}}),
-        encoding="utf-8",
-    )
-    script = workspace_bundle / "skills/deploy-reconcile/scripts/plugin_reconcile.py"
+    script = workspace_bundle / "skills/help/scripts/command_catalog.py"
 
-    result = _run(script, "--json", env=env, cwd=tmp_path)
+    result = _run(script, "stale zzqqxx", env=env, cwd=tmp_path)
 
     assert result.returncode == 0, result.stderr
-    report = json.loads(result.stdout)
-    assert report["repair_required"] is True
-    assert report["drift"]
-    assert "apply" not in report
+    assert result.stdout.strip() == 'No command matches "stale zzqqxx".'
 
 
 def test_workspace_runtime_sources_have_no_legacy_runtime_dependencies(

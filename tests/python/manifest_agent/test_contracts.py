@@ -93,6 +93,51 @@ def test_omp_compatibility_uses_shared_status_validation(
     assert observed["omp"].reason == reason
 
 
+@pytest.mark.parametrize(
+    ("scope", "reason", "valid"),
+    [
+        ("component", "Runs only when the skill is invoked", True),
+        ("component", None, False),
+        ("bundle", "Runs only when the skill is invoked", False),
+    ],
+)
+def test_on_demand_is_a_component_mode_that_needs_a_reason(
+    fixtures_dir: Path,
+    tmp_path: Path,
+    scope: str,
+    reason: str | None,
+    valid: bool,
+) -> None:
+    document = yaml.safe_load(
+        (fixtures_dir / "minimal-valid.yml").read_text(encoding="utf-8")
+    )
+    status = {"mode": "on_demand"}
+    if reason is not None:
+        status["reason"] = reason
+    compatibility = {**document["compatibility"], "antigravity": status}
+    if scope == "bundle":
+        document["compatibility"] = compatibility
+    else:
+        document["components"]["hooks"] = [
+            {
+                "id": "example",
+                "path": "hooks/example.json",
+                "compatibility": compatibility,
+            }
+        ]
+    contract_path = tmp_path / "on-demand-contract.yml"
+    contract_path.write_text(yaml.safe_dump(document), encoding="utf-8")
+
+    if not valid:
+        with pytest.raises(ContractError):
+            load_contract(contract_path)
+        return
+    contract = load_contract(contract_path)
+    observed = contract.components.hooks[0].compatibility
+    assert observed is not None
+    assert observed["antigravity"].mode == "on_demand"
+
+
 @pytest.mark.parametrize("harness", ["claude", "unknown-harness"])
 def test_optional_omp_keeps_other_harness_constraints(
     fixtures_dir: Path, tmp_path: Path, harness: str
