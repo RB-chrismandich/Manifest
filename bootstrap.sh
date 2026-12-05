@@ -35,6 +35,11 @@
 #   --update-config     Refresh repo-owned config in ~/.claude, keeping runtime state
 #   --reconfigure       Update service toggles and refresh Python/browser-use
 #                       dependencies (skips install and config deployment)
+#
+# Todoist board (opt-in, runs on its own; see docs/BOARD.md):
+#   --setup-todoist     Check Todoist access and preview the agent board
+#   --todoist-op-ref R  Read the token from 1Password reference R (op://...)
+#   --todoist-apply     Create the board and save the reference
 
 set -e
 
@@ -115,6 +120,7 @@ load_bootstrap_libs() {
         "deploy.sh"
         "mcp.sh"
         "skillclaw.sh"
+        "todoist.sh"
     )
     local lib
     for lib in "${libs[@]}"; do
@@ -219,6 +225,14 @@ run_reconfigure() {
 
 # Main execution
 main() {
+    # Opt-in Todoist onboarding runs alone: no modules, install, deploy or
+    # auth. Nothing below this line calls 1Password or Todoist.
+    if [[ "$SETUP_TODOIST" == true ]]; then
+        local todoist_rc=0
+        run_setup_todoist || todoist_rc=$?
+        exit "$todoist_rc"
+    fi
+
     load_bootstrap_modules
 
     # Handle reconfigure mode separately

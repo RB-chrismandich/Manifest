@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- Add opt-in Todoist onboarding: `manifest board onboard` (and
+  `./bootstrap.sh --setup-todoist`, which wraps it) checks a host's Todoist
+  access with a read-only call and previews the board; only `--apply` creates
+  it. With `--op-ref op://vault/item/field` the token stays in 1Password:
+  `op run` sets `$TODOIST_API_TOKEN` for one child process, and only the
+  reference is saved (`~/.config/manifest/todoist-credential.yml`, mode 600).
+  `manifest board op-run -- <command>` runs board commands the same way, and
+  `manifest board setup --check-access` confirms the token before planning.
+  Missing, locked or denied `op` and bad references stop before any Todoist
+  write; secrets are never printed. Normal bootstrap, update and install never
+  call 1Password or Todoist, and no sync schedule is installed. Hosts without
+  a saved reference keep using `$TODOIST_API_TOKEN` or the token file. A
+  signed-out `op` (`authorization timeout`) gets the unlock advice, the
+  bootstrap prompt hides input and refuses anything but an `op://` reference,
+  a timeout during `--apply` says the board may be partly created, and a new
+  `--op-ref` replaces a damaged saved reference. In the `manifest-agent`
+  package and bootstrap only; no bundle version change.
 - Say what to do when the stitch-design ui-delivery gate blocks a Stitch
   call (#956). Every block reason now names the stitch-design gate and
   docs/OMP_UI_DELIVERY.md. An unbound mutation names the tool, says read
