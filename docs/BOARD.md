@@ -338,17 +338,21 @@ installs a sync schedule.
 
 #### When it stops
 
-Every stop below happens before any Todoist write, and the reference is not
-saved. The token is never printed; a value passed to `--op-ref` that is not a
-reference (a pasted token, say) is refused without being echoed.
+Every stop below except a timeout during `--apply` happens before any
+Todoist write, and the reference is not saved. The token is never printed; a
+value passed to `--op-ref` (or typed at the bootstrap prompt, which hides
+input) that is not a reference, such as a pasted token, is refused without
+being echoed and never reaches a command line.
 
 | Message | Cause | Recovery |
 |---|---|---|
 | `1Password CLI (op) was not found` | `op` not on `PATH` | Install the 1Password CLI, turn on the app integration, re-run |
-| `1Password is locked or op is not signed in` | App locked, or no session | Unlock the app (or `op signin`), re-run |
+| `1Password is locked, op is not signed in, or its approval prompt timed out` | App locked, no session, or op's `authorization timeout` | Unlock the app (or `op signin`), approve the prompt, re-run |
 | `1Password denied access to the reference` | Prompt dismissed, or no access to the vault | Approve the prompt, or use an account that can read the vault |
 | `1Password could not resolve the reference` | Wrong vault, item or field | Copy the reference again with Copy Secret Reference |
 | `not a 1Password secret reference` | The value is not `op://vault/item/field` | Pass the reference, not the token |
+| `op run did not finish within 5 minutes` | No unlock or approval in time; with `--apply`, the board may be partly created | Re-run without `--apply` to see what is left (setup never duplicates), then apply again |
+| `the saved 1Password reference ... is damaged` | The saved file was edited or corrupted | Pass a new `--op-ref ... --apply` to replace it, or `--forget` |
 | `Todoist rejected the token from 1Password` | The field holds an old or wrong token | Put a current token (Todoist Settings > Integrations > Developer) in the field |
 
 To go back to the environment variable or token file, run `manifest board

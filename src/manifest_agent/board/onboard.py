@@ -40,6 +40,8 @@ _REF = re.compile(r"^op://[^/\x00-\x1f?]+/[^/\x00-\x1f?]+(?:/[^/\x00-\x1f?]+){1,
 # Long opaque strings that look like credentials (a Todoist token is 40 hex).
 _TOKEN_LIKE = re.compile(r"[A-Za-z0-9_\-]{32,}")
 _OP_TIMEOUT = 300.0  # op may wait on a biometric or password prompt
+# What default_runner returns as stderr when op run is stopped at _OP_TIMEOUT.
+_TIMED_OUT = "\x00manifest: op run timed out\x00"
 
 Runner = Callable[[Sequence[str], Mapping[str, str]], "Completed"]
 
@@ -82,17 +84,30 @@ def validate_ref(value: str) -> str:
     return ref
 
 
+def _damaged(path: Path) -> OnboardError:
+    return OnboardError(
+        "config",
+        f"the saved 1Password reference in {path} is damaged. Replace it with "
+        "`manifest board onboard --op-ref op://vault/item/field --apply`, or "
+        "remove it with `manifest board onboard --forget`.",
+    )
+
+
 def load_setting(env: Mapping[str, str] | None = None) -> CredentialSetting | None:
     path = credential_path(env)
     if not path.is_file():
         return None
-    data = yaml.safe_load(path.read_text("utf-8")) or {}
-    if not isinstance(data, dict):
-        raise OnboardError("config", f"{path}: expected a mapping")
-    source = str(data.get("source") or "")
-    if source != SOURCE_1PASSWORD:
-        raise OnboardError("config", f"{path}: unknown source {source!r}")
-    return CredentialSetting(source, validate_ref(str(data.get("op_ref") or "")))
+    try:
+        data = yaml.safe_load(path.read_text("utf-8")) or {}
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as error:
+        raise _damaged(path) from error
+    if not isinstance(data, dict) or data.get("source") != SOURCE_1PASSWORD:
+        raise _damaged(path)
+    try:
+        ref = validate_ref(str(data.get("op_ref") or ""))
+    except OnboardError as error:
+        raise _damaged(path) from error
+    return CredentialSetting(SOURCE_1PASSWORD, ref)
 
 
 def save_setting(
@@ -103,7 +118,10 @@ def save_setting(
     path = credential_path(env)
     data: dict[str, Any] = {}
     if path.is_file():
-        loaded = yaml.safe_load(path.read_text("utf-8")) or {}
+        try:
+            loaded = yaml.safe_load(path.read_text("utf-8")) or {}
+        except (OSError, UnicodeDecodeError, yaml.YAMLError):
+            loaded = {}  # a damaged file is replaced, not merged
         if isinstance(loaded, dict):
             data = loaded
     if data.get("source") == setting.source and data.get("op_ref") == setting.op_ref:
@@ -151,6 +169,9 @@ _OP_CAUSES = (
         "op_locked",
         (
             "not currently signed in",
+            # A signed-out op waits for the app's approval and then gives up.
+            "authorization timeout",
+            "timed out waiting",
             "not signed in",
             "session expired",
             "no accounts configured",
@@ -159,8 +180,9 @@ _OP_CAUSES = (
             "cannot connect to 1password",
             "connecting to desktop app",
         ),
-        "1Password is locked or op is not signed in. Unlock the 1Password app "
-        "(or run `op signin`) and re-run.",
+        "1Password is locked, op is not signed in, or its approval prompt timed "
+        "out. Unlock the 1Password app (or run `op signin`), approve the prompt "
+        "when it appears, and re-run.",
     ),
     (
         "op_denied",
@@ -255,7 +277,7 @@ def default_runner(argv: Sequence[str], env: Mapping[str, str]) -> Completed:
             check=False,
         )
     except subprocess.TimeoutExpired:
-        return Completed(124, "", "[ERROR] timed out waiting for 1Password to unlock")
+        return Completed(124, "", _TIMED_OUT)
     return Completed(done.returncode, done.stdout, done.stderr)
 
 
@@ -270,6 +292,25 @@ def op_env(ref: str, base: Mapping[str, str]) -> dict[str, str]:
     env = {key: value for key, value in base.items() if key != TOKEN_ENV}
     env[TOKEN_ENV] = ref
     return env
+
+
+def _timed_out(apply: bool) -> OnboardError:
+    minutes = int(_OP_TIMEOUT // 60)
+    if not apply:
+        return OnboardError(
+            "timeout",
+            f"op run did not finish within {minutes} minutes and was stopped. "
+            "1Password may have been waiting for you to unlock or approve. "
+            "This was a preview, so nothing was written to Todoist.",
+        )
+    return OnboardError(
+        "timeout",
+        f"op run did not finish within {minutes} minutes and was stopped. "
+        "1Password may have been waiting for you to unlock or approve, or the "
+        "board may have been partly created. The reference was not saved. "
+        "Re-run without --apply to see what is left; setup never creates "
+        "duplicates.",
+    )
 
 
 def setup_via_op(
@@ -291,6 +332,8 @@ def setup_via_op(
     )
     run = runner or default_runner
     done = run([op, "run", "--", *child], op_env(ref, base))
+    if done.stderr == _TIMED_OUT:
+        raise _timed_out(apply)
     if done.returncode != 0:
         if "[ERROR]" in done.stderr or "Error:" not in done.stderr:
             raise classify_op_failure(done.stderr)

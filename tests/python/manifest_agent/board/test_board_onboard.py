@@ -60,6 +60,9 @@ class FakeOp:
             return Completed(
                 1, "", "[ERROR] 2026/12/02 00:00:00 You are not currently signed in."
             )
+        if self.state == "signed_out":
+            # What a signed-out op printed on a real Mac (Dec 4 review).
+            return Completed(1, "", "[ERROR] 2026/12/04 00:00:00 authorization timeout")
         if self.state == "denied":
             return Completed(
                 1, "", "[ERROR] 2026/12/02 00:00:00 authorization prompt dismissed"
@@ -226,7 +229,8 @@ def test_missing_op_stops_with_advice(xdg, fake, tmp_path, monkeypatch):
 @pytest.mark.parametrize(
     ("state", "ref", "expected"),
     [
-        ("locked", REF, "1Password is locked or op is not signed in"),
+        ("locked", REF, "1Password is locked, op is not signed in"),
+        ("signed_out", REF, "approval prompt timed out"),
         ("denied", REF, "1Password denied access"),
         ("unlocked", "op://Private/No such item/credential", "could not resolve"),
     ],
@@ -242,6 +246,50 @@ def test_op_failures_stop_before_todoist(xdg, fake, fake_op, state, ref, expecte
     assert fake.calls == []
     assert fake_op.tokens == []
     assert not credential_path().exists()
+
+
+@pytest.mark.parametrize("apply", [False, True])
+def test_an_op_run_timeout_says_what_may_have_happened(
+    xdg, fake, op_path, monkeypatch, apply
+):
+    monkeypatch.setattr(
+        onboard,
+        "default_runner",
+        lambda argv, env: Completed(124, "", onboard._TIMED_OUT),
+    )
+
+    result = onboard_cli("--op-ref", REF, *(["--apply"] if apply else []))
+
+    assert result.exit_code != 0
+    assert "did not finish within 5 minutes" in result.output
+    if apply:
+        # The child may have been creating the board when it was stopped.
+        assert "partly created" in result.output
+        assert "Nothing was" not in result.output
+        assert "reference was not saved" in result.output
+    else:
+        assert "nothing was written to Todoist" in result.output
+    assert not credential_path().exists()
+
+
+def test_a_damaged_saved_reference_is_replaced_by_a_new_one(xdg, fake, fake_op):
+    path = credential_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("source: 1password\nop_ref: [not, a, reference\n", "utf-8")
+
+    stuck = onboard_cli()
+    assert stuck.exit_code != 0
+    assert "is damaged" in stuck.output
+    assert "--forget" in stuck.output
+    assert fake_op.calls == []
+
+    preview = onboard_cli("--op-ref", REF)
+    assert preview.exit_code == 0, preview.output
+    assert "would save the reference" in preview.output
+
+    applied = onboard_cli("--op-ref", REF, "--apply")
+    assert applied.exit_code == 0, applied.output
+    assert onboard.load_setting() == onboard.CredentialSetting("1password", REF)
 
 
 def test_a_malformed_reference_is_refused_without_echoing_it(xdg, fake, fake_op):

@@ -117,6 +117,24 @@ parse() {
     assert_output --partial "1Password is locked"
 }
 
+@test "--setup-todoist refuses a value that is not an op:// reference, unprinted" {
+    # 40 hex characters, shaped like a token (built so scanners skip it).
+    local token
+    token="$(printf '0123456789abcdef%.0s' 1 2)01234567"
+    MANIFEST_CLI="$FAKE_BIN/manifest" bootstrap --setup-todoist --todoist-op-ref "$token"
+    assert_failure
+    assert_output --partial "not a 1Password secret reference"
+    refute_output --partial "$token"
+    # Nothing ran, so the value never reached a command line.
+    run cat "$CALLS"
+    assert_output ""
+}
+
+@test "the interactive reference prompt hides what is typed" {
+    run grep -n 'read -r -s -p "Reference' "$REPO_ROOT/bootstrap/lib/todoist.sh"
+    assert_success
+}
+
 @test "--setup-todoist without a manifest CLI explains what to run first" {
     rm "$FAKE_BIN/manifest"
     bootstrap --setup-todoist

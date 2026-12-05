@@ -62,10 +62,15 @@ def onboard_cmd(op_ref: str | None, apply: bool, forget: bool, as_json: bool) ->
         cli._emit({"forgotten": removed}, as_json, lines)
         return
     try:
-        saved = onboard.load_setting()
-        ref = (
-            onboard.validate_ref(op_ref) if op_ref else (saved.op_ref if saved else "")
-        )
+        if op_ref:
+            ref = onboard.validate_ref(op_ref)
+            try:
+                saved = onboard.load_setting()
+            except OnboardError:
+                saved = None  # a damaged saved reference is replaced on --apply
+        else:
+            saved = onboard.load_setting()
+            ref = saved.op_ref if saved else ""
         if ref:
             payload = onboard.setup_via_op(ref, apply)
             payload["credential"] = onboard.SOURCE_1PASSWORD

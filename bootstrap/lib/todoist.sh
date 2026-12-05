@@ -45,7 +45,15 @@ run_setup_todoist() {
     if [[ -z "$ref" && -t 0 && ! -f "$(todoist_credential_file)" ]]; then
         echo "1Password secret reference for the Todoist token (op://vault/item/field)."
         echo "Leave blank to use \$TODOIST_API_TOKEN or ~/.config/manifest/todoist.token."
-        read -r -p "Reference: " ref || ref=""
+        # Hidden, so a token pasted by mistake never shows on screen.
+        read -r -s -p "Reference (input hidden): " ref || ref=""
+        echo
+    fi
+    # Only a reference goes on the command line: anything else (most likely a
+    # pasted token) is refused here, unprinted, before it reaches argv.
+    if [[ -n "$ref" && "$ref" != op://* ]]; then
+        print_error "That is not a 1Password secret reference (expected op://vault/item/field; in 1Password use Copy Secret Reference). The value was not printed or passed on."
+        return 1
     fi
 
     local -a args=(board onboard)

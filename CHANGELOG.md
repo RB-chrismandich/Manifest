@@ -13,8 +13,12 @@
   Missing, locked or denied `op` and bad references stop before any Todoist
   write; secrets are never printed. Normal bootstrap, update and install never
   call 1Password or Todoist, and no sync schedule is installed. Hosts without
-  a saved reference keep using `$TODOIST_API_TOKEN` or the token file. In the
-  `manifest-agent` package and bootstrap only; no bundle version change.
+  a saved reference keep using `$TODOIST_API_TOKEN` or the token file. A
+  signed-out `op` (`authorization timeout`) gets the unlock advice, the
+  bootstrap prompt hides input and refuses anything but an `op://` reference,
+  a timeout during `--apply` says the board may be partly created, and a new
+  `--op-ref` replaces a damaged saved reference. In the `manifest-agent`
+  package and bootstrap only; no bundle version change.
 - Say what to do when the stitch-design ui-delivery gate blocks a Stitch
   call (#956). Every block reason now names the stitch-design gate and
   docs/OMP_UI_DELIVERY.md. An unbound mutation names the tool, says read
