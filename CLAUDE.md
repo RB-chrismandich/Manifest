@@ -63,7 +63,8 @@ bootstrap/                           # Modular bootstrap libraries + hookable mo
 │   ├── install.sh                   # CLI install routines
 │   ├── auth.sh                      # Authentication + state setup routines
 │   ├── deploy.sh                    # Deploy/verify/summary routines
-│   └── mcp.sh                       # MCP configuration/install routines
+│   ├── mcp.sh                       # MCP configuration/install routines
+│   └── todoist.sh                   # Opt-in --setup-todoist (wraps manifest board onboard)
 └── modules/README.md                # How to add custom bootstrap extensions
 AGENTS.md                            # Repository guide for AI agents
 ```

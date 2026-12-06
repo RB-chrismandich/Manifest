@@ -68,34 +68,63 @@ def board() -> None:
     """Mirror agent work onto Todoist kanban boards and read feedback back."""
 
 
-@board.command()
-@click.option("--apply", is_flag=True, help="Create what is missing (default: plan).")
-@click.option("--json", "as_json", is_flag=True)
-def setup(apply: bool, as_json: bool) -> None:
-    """Plan (or with --apply, create) the board projects, columns, and filter."""
+def setup_board(apply: bool, check_access: bool = False) -> dict[str, Any]:
+    """Plan (or create) the board; the payload ``manifest board setup`` prints.
+
+    With ``check_access`` the token is first confirmed with a read-only call,
+    so a bad credential stops here before anything is planned or written.
+    Raises one of ``_FAILURES`` when Todoist cannot be read.
+    """
     config = load_config()
-    try:
-        client = client_factory()
-        planned = plan_layout(client, config)
-        planned_filter = plan_filter(client, config)
-        if apply and planned:
-            apply_layout(client, config)
-    except _FAILURES as error:
-        raise click.ClickException(str(error)) from error
+    client = client_factory()
+    if check_access:
+        client.current_user()
+    planned = plan_layout(client, config)
+    planned_filter = plan_filter(client, config)
+    if apply and planned:
+        apply_layout(client, config)
     warning = ""
     if apply and planned_filter:
         try:
             ensure_filter(client, config)
         except TodoistError as error:
             warning = f"board created, but the Needs you filter was not: {error}"
-    planned = planned + planned_filter
+    payload: dict[str, Any] = {
+        "applied": apply,
+        "changes": planned + planned_filter,
+        "warning": warning,
+    }
+    if check_access:
+        payload["access"] = "ok"
+    return payload
+
+
+def setup_lines(payload: dict[str, Any]) -> list[str]:
+    planned, apply = payload["changes"], payload["applied"]
     verb = "created" if apply else "would create"
     lines = [f"{verb}: {entry}" for entry in planned] or ["board is up to date"]
     if planned and not apply:
         lines.append("re-run with --apply to create these in Todoist")
-    if warning:
-        lines.append(warning)
-    _emit({"applied": apply, "changes": planned, "warning": warning}, as_json, lines)
+    if payload.get("warning"):
+        lines.append(payload["warning"])
+    return lines
+
+
+@board.command()
+@click.option("--apply", is_flag=True, help="Create what is missing (default: plan).")
+@click.option(
+    "--check-access",
+    is_flag=True,
+    help="First confirm the token with a read-only call.",
+)
+@click.option("--json", "as_json", is_flag=True)
+def setup(apply: bool, check_access: bool, as_json: bool) -> None:
+    """Plan (or with --apply, create) the board projects, columns, and filter."""
+    try:
+        payload = setup_board(apply, check_access)
+    except _FAILURES as error:
+        raise click.ClickException(str(error)) from error
+    _emit(payload, as_json, setup_lines(payload))
 
 
 @board.command()
@@ -391,9 +420,10 @@ def status(as_json: bool) -> None:
 
 
 def _register_agent_commands() -> None:
-    from manifest_agent.board import cli_agents
+    from manifest_agent.board import cli_agents, cli_onboard
 
     cli_agents.register(board)
+    cli_onboard.register(board)
 
 
 _register_agent_commands()
