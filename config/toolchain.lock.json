@@ -149,8 +149,13 @@
           "url": "file://config/toolchain/uv.lock",
           "sha256": "cdb6e09e558e6696b66746b84fdf1184d2a9b0fbe0e88a7b92129b872827ae03",
           "project_sha256": "0af3b01bb2739c063353a20dfcf53544fca644ce85bd6f34ca8a14ae4c63644d",
-          "exe_sha256": null,
-          "python_provider": null,
+          "exe_sha256": "d3f0386154de785fc4fd0c76aadd73007fceb8fd0e0ed67bb8718e8fa92f9cd1",
+          "python_provider": {
+            "build": "main:Jul 18 2026 16:56:45",
+            "exe_sha256": "1a2e543a5426f665b9f321d391995b46e985fbea8df2a5bea86d7210c603460a",
+            "implementation": "cpython",
+            "version": "3.13.14"
+          },
           "path_in_archive": ".",
           "console_scripts": [
             "bin/python",
