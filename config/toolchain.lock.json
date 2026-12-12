@@ -79,15 +79,10 @@
       "platforms": {
         "linux-x64": {
           "url": "file://config/toolchain/uv.lock",
-          "sha256": "cdb6e09e558e6696b66746b84fdf1184d2a9b0fbe0e88a7b92129b872827ae03",
-          "project_sha256": "0af3b01bb2739c063353a20dfcf53544fca644ce85bd6f34ca8a14ae4c63644d",
-          "exe_sha256": "5745ee4cc5dd8512b951d56d7d03c5f91597ff25cfe4d3932837a15744f71423",
-          "python_provider": {
-            "implementation": "cpython",
-            "version": "3.12.3",
-            "build": "main:Aug 31 2026 10:18:26",
-            "exe_sha256": "e50d468e8b0adfb05733f5b87b3cff34829c4a8c1aea50c865aa8bdfe4bb150f"
-          },
+          "sha256": "2cefcb44fbacdd70fd40d729021424f7f3ee2425104b1c0d2a8f2b97a12d0684",
+          "project_sha256": "5c8ca0c6812208e1b8c2e7eba2cf53a0d627c309894dbfcab1d9636826c05a76",
+          "exe_sha256": null,
+          "python_provider": null,
           "path_in_archive": ".",
           "console_scripts": [
             "bin/python",
@@ -113,15 +108,10 @@
         },
         "linux-arm64": {
           "url": "file://config/toolchain/uv.lock",
-          "sha256": "cdb6e09e558e6696b66746b84fdf1184d2a9b0fbe0e88a7b92129b872827ae03",
-          "project_sha256": "0af3b01bb2739c063353a20dfcf53544fca644ce85bd6f34ca8a14ae4c63644d",
-          "exe_sha256": "98fcab6271ae6c929ddf1c85e7415e87b219192c5a28e4eda46616e093a7adaa",
-          "python_provider": {
-            "implementation": "cpython",
-            "version": "3.12.3",
-            "build": "main:Aug 31 2026 10:18:26",
-            "exe_sha256": "c86f21d0da9290ece2d7d49a3f7ed52aed59cb029abdf0ea25c79634f6cbe960"
-          },
+          "sha256": "2cefcb44fbacdd70fd40d729021424f7f3ee2425104b1c0d2a8f2b97a12d0684",
+          "project_sha256": "5c8ca0c6812208e1b8c2e7eba2cf53a0d627c309894dbfcab1d9636826c05a76",
+          "exe_sha256": null,
+          "python_provider": null,
           "path_in_archive": ".",
           "console_scripts": [
             "bin/python",
@@ -147,8 +137,8 @@
         },
         "darwin-arm64": {
           "url": "file://config/toolchain/uv.lock",
-          "sha256": "cdb6e09e558e6696b66746b84fdf1184d2a9b0fbe0e88a7b92129b872827ae03",
-          "project_sha256": "0af3b01bb2739c063353a20dfcf53544fca644ce85bd6f34ca8a14ae4c63644d",
+          "sha256": "2cefcb44fbacdd70fd40d729021424f7f3ee2425104b1c0d2a8f2b97a12d0684",
+          "project_sha256": "5c8ca0c6812208e1b8c2e7eba2cf53a0d627c309894dbfcab1d9636826c05a76",
           "exe_sha256": null,
           "python_provider": null,
           "path_in_archive": ".",
@@ -304,13 +294,8 @@
           "url": "file://uv.lock",
           "sha256": "c1b252ff5b4b81c54b76cf2547e2559a79d563a01a15d158336f4139efa9cb83",
           "project_sha256": "097fde62c5f100a2889bfaad221da32cd44ac729a8837693267964d882057b49",
-          "exe_sha256": "9fe541a069fb32de513f19c3936ad44805d03580472c5217693302721e8e8192",
-          "python_provider": {
-            "implementation": "cpython",
-            "version": "3.12.3",
-            "build": "main:Aug 31 2026 10:18:26",
-            "exe_sha256": "e50d468e8b0adfb05733f5b87b3cff34829c4a8c1aea50c865aa8bdfe4bb150f"
-          },
+          "exe_sha256": null,
+          "python_provider": null,
           "path_in_archive": ".",
           "console_scripts": [
             "bin/python"
@@ -320,13 +305,8 @@
           "url": "file://uv.lock",
           "sha256": "c1b252ff5b4b81c54b76cf2547e2559a79d563a01a15d158336f4139efa9cb83",
           "project_sha256": "097fde62c5f100a2889bfaad221da32cd44ac729a8837693267964d882057b49",
-          "exe_sha256": "f4ece9876775e6f2e365575fd2db0717a5a511ff0ba3f52c5f4ebbdb972fcf5e",
-          "python_provider": {
-            "implementation": "cpython",
-            "version": "3.12.3",
-            "build": "main:Aug 31 2026 10:18:26",
-            "exe_sha256": "c86f21d0da9290ece2d7d49a3f7ed52aed59cb029abdf0ea25c79634f6cbe960"
-          },
+          "exe_sha256": null,
+          "python_provider": null,
           "path_in_archive": ".",
           "console_scripts": [
             "bin/python"
@@ -352,13 +332,8 @@
           "url": "file://configs/claude/uv.lock",
           "sha256": "60c1b686ec17c4762d2a9616f6f6ca90d40cbce8f9cbad635fad3c70e734fae5",
           "project_sha256": "3e9dad689924bae0290509a9c0f56656b823ca812ba8b383b9a570ac618b6a1f",
-          "exe_sha256": "b7e51f7e739ef992ad4ad54975fe80a9e97614d09d459c1a10e896b9073ca908",
-          "python_provider": {
-            "implementation": "cpython",
-            "version": "3.12.3",
-            "build": "main:Aug 31 2026 10:18:26",
-            "exe_sha256": "e50d468e8b0adfb05733f5b87b3cff34829c4a8c1aea50c865aa8bdfe4bb150f"
-          },
+          "exe_sha256": null,
+          "python_provider": null,
           "path_in_archive": ".",
           "console_scripts": [
             "bin/manifest"
@@ -368,13 +343,8 @@
           "url": "file://configs/claude/uv.lock",
           "sha256": "60c1b686ec17c4762d2a9616f6f6ca90d40cbce8f9cbad635fad3c70e734fae5",
           "project_sha256": "3e9dad689924bae0290509a9c0f56656b823ca812ba8b383b9a570ac618b6a1f",
-          "exe_sha256": "fa28f3587b2fc312d5c718e12b4a89f3c5d6cfe7e015194e7ff6c4feb73a16c5",
-          "python_provider": {
-            "implementation": "cpython",
-            "version": "3.12.3",
-            "build": "main:Aug 31 2026 10:18:26",
-            "exe_sha256": "c86f21d0da9290ece2d7d49a3f7ed52aed59cb029abdf0ea25c79634f6cbe960"
-          },
+          "exe_sha256": null,
+          "python_provider": null,
           "path_in_archive": ".",
           "console_scripts": [
             "bin/manifest"
