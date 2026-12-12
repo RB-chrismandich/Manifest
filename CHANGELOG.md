@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Bump the eight domain bundles from 0.9.2 to 0.9.3 (patch), so the release
+  workflow publishes the bundle changes merged since 0.9.2: the bundle-local
+  observer runtime and cross-harness reliability fixes (#1082), GitHub release
+  download retries on an expired token (#1102), the `/help` multi-word search
+  (#1118), scheduler checks in the weekly health report (#1119), the clearer
+  Stitch block reasons (#1120), the compose template's postgres digest
+  (#1122) and PyYAML 6.0.4 in the observer runtime (#1123). 0.9.2 was
+  published before these landed, and the workflow skips a version that is
+  already out. The Todoist onboarding (#1117) is in the `manifest-agent`
+  package, not a bundle. The ADHD addon stays at 0.2.8.
+
 - Add opt-in Todoist onboarding: `manifest board onboard` (and
   `./bootstrap.sh --setup-todoist`, which wraps it) checks a host's Todoist
   access with a read-only call and previews the board; only `--apply` creates
