@@ -34,7 +34,7 @@ _OBSERVER_EVIDENCE = Path("tools/observer_runtime_path_evidence.json")
 _OBSERVER_IMPORT_DISTRIBUTIONS = {
     "click": ("click", "8.4.2"),
     "jsonschema": ("jsonschema", "4.26.0"),
-    "yaml": ("pyyaml", "6.0.3"),
+    "yaml": ("pyyaml", "6.0.4"),
 }
 _OBSERVER_VENDORED_POLICY_IMPORTS = frozenset({"manifest_model_policy"})
 
