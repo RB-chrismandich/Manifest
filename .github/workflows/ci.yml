@@ -792,7 +792,7 @@ jobs:
 
       - name: Upload Linux toolchain attestation
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: ${{ matrix.platform }}-toolchain-attestations-${{ github.run_id }}
           path: |
@@ -897,7 +897,7 @@ jobs:
       - name: Upload shadow receipt (current attempt)
         if: always()
         id: upload
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: shadow-receipt-structure-${{ github.run_attempt }}
           path: ${{ runner.temp }}/shadow-structure.json
@@ -989,7 +989,7 @@ jobs:
       - name: Upload shadow receipt (current attempt)
         if: always()
         id: upload
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: shadow-receipt-lint-${{ github.run_attempt }}
           path: ${{ runner.temp }}/shadow-lint.json
@@ -1084,7 +1084,7 @@ jobs:
       - name: Upload shadow receipt (current attempt)
         if: always()
         id: upload
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: shadow-receipt-test-${{ github.run_attempt }}
           path: ${{ runner.temp }}/shadow-test.json
@@ -1171,7 +1171,7 @@ jobs:
       - name: Upload shadow receipt (current attempt)
         if: always()
         id: upload
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: shadow-receipt-security-${{ github.run_attempt }}
           path: ${{ runner.temp }}/shadow-security.json
@@ -1249,7 +1249,7 @@ jobs:
       - name: Upload shadow receipt (current attempt)
         if: always()
         id: upload
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: shadow-receipt-package-${{ github.run_attempt }}
           path: ${{ runner.temp }}/shadow-package.json
@@ -1385,7 +1385,7 @@ jobs:
 
       - name: Upload shadow aggregate receipt (current attempt)
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: shadow-receipt-aggregate-${{ github.run_attempt }}
           path: ${{ runner.temp }}/shadow-aggregate.json
