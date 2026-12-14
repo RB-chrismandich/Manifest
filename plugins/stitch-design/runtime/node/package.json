@@ -8,9 +8,9 @@
     "test": "node --experimental-strip-types --test ../../skills/extract-static-html/scripts/*.test.mjs"
   },
   "devDependencies": {
-    "@babel/generator": "7.29.8",
-    "@babel/parser": "7.29.9",
-    "@babel/traverse": "7.29.8",
+    "@babel/generator": "7.29.19",
+    "@babel/parser": "7.29.19",
+    "@babel/traverse": "7.29.18",
     "esbuild": "0.28.2",
     "puppeteer-core": "25.12.0"
   },
